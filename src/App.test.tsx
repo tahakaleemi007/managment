@@ -1,6 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/App';
+import * as productsApi from '@/lib/productsApi';
+import type { ShopUser } from '@/types/inventory';
 
 vi.mock('@/lib/codeRenderer', () => ({
   renderCodeToCanvas: vi.fn().mockResolvedValue(undefined),
@@ -9,13 +11,31 @@ vi.mock('@/lib/codeRenderer', () => ({
   exportCodeFile: vi.fn().mockResolvedValue(undefined),
 }));
 
+const ADMIN_USER: ShopUser = {
+  id: 'u-admin',
+  username: 'owner',
+  display_name: 'Owner',
+  role: 'admin',
+  active: true,
+};
+
+const STAFF_USER: ShopUser = {
+  id: 'u-staff',
+  username: 'cashier1',
+  display_name: 'Cashier',
+  role: 'staff',
+  active: true,
+};
+
 describe('Barcode Studio App', () => {
   beforeEach(() => {
     localStorage.clear();
+    vi.spyOn(productsApi, 'listProducts').mockResolvedValue([]);
+    vi.spyOn(productsApi, 'listProductsPage').mockResolvedValue({ items: [], total: 0 });
   });
 
-  it('toggles Light/Dark theme and navigates between Scanner, Generator, History, and Settings', () => {
-    render(<App />);
+  it('toggles Light/Dark theme and navigates all Admin tabs', () => {
+    render(<App initialUser={ADMIN_USER} />);
 
     expect(screen.getByRole('heading', { name: /Code Scanner/i })).toBeInTheDocument();
 
@@ -25,6 +45,12 @@ describe('Barcode Studio App', () => {
 
     fireEvent.click(screen.getAllByRole('button', { name: /Products/i })[0]!);
     expect(screen.getByRole('heading', { name: /Products Inventory/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole('button', { name: /Inventory/i })[0]!);
+    expect(screen.getByRole('heading', { name: /Inventory & Stock Control/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole('button', { name: /Reports/i })[0]!);
+    expect(screen.getByText(/Loading Reports Dashboard|Reports & Analytics Dashboard/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getAllByRole('button', { name: /Generator/i })[0]!);
     expect(screen.getByRole('heading', { name: /Code Generator/i })).toBeInTheDocument();
@@ -42,5 +68,17 @@ describe('Barcode Studio App', () => {
 
     fireEvent.click(screen.getAllByRole('button', { name: /Settings/i })[0]!);
     expect(screen.getByRole('heading', { name: /Settings/i })).toBeInTheDocument();
+  });
+
+  it('restricts Staff role from Reports, Settings, and Stock Adjustments', () => {
+    render(<App initialUser={STAFF_USER} />);
+
+    expect(screen.queryByRole('button', { name: /^Reports$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Settings$/i })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole('button', { name: /Inventory/i })[0]!);
+    expect(screen.getByRole('tab', { name: /Stock In/i })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Adjustments/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Stock-take/i })).not.toBeInTheDocument();
   });
 });

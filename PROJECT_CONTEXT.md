@@ -30,8 +30,8 @@
 |---|---|---|
 | 0 | Barcode scanner (already built and live) | Done |
 | 1 | Product registration from scan (name, price, GST mandatory; rest optional) | Done |
-| 2 | Billing / POS with GST invoice (PDF, print, thermal) | `<update>` |
-| 3 | Inventory, stock ledger, reports dashboard, roles | `<update>` |
+| 2 | Billing / POS with GST invoice (PDF, print, thermal) | Done |
+| 3 | Inventory, stock ledger, reports dashboard, roles | Done |
 
 Work on ONE phase at a time. Do not start a later phase until the current one is tested and committed.
 
@@ -89,18 +89,20 @@ These rules apply to every task.
 
 ```
 /                     root: package.json, vite.config.ts, tsconfig.json, .env.example, PROJECT_CONTEXT.md
-  supabase/migrations/202612200001_create_products.sql
+  supabase/migrations/202612200001_create_products.sql, 202612200002_inventory_billing_reports_roles.sql
   src/
-    App.tsx           Main shell, tab navigation (Scanner, Products, Generator, History, Settings) & Bill List state
-    components/       BarcodeScanner.tsx, ProductCard.tsx, ProductForm.tsx
+    App.tsx           Main shell, role-gated navigation (Scanner, Products, Inventory, Reports, Generator, History, Settings), auth gate
+    components/       AuthGate.tsx, BarcodeScanner.tsx, BarcodeScanModal.tsx, BillCheckoutPanel.tsx, ProductCard.tsx, ProductForm.tsx
     features/
-      scanner/        ScannerView.tsx (scan-to-lookup, register/edit flow, continuous mode, bill/list)
-      products/       ProductsView.tsx (search, category filter, recent sort, edit/delete, CSV/Excel export & CSV import)
+      scanner/        ScannerView.tsx (scan-to-lookup, register/edit flow, continuous mode, POS checkout)
+      products/       ProductsView.tsx (paginated search, category filter, sort, edit/delete, CSV/Excel)
+      inventory/      InventoryView.tsx (Stock In/+1 scan, Adjustments, Stock-take, Variants, Low Stock, Bills & Returns/Credit Notes, Stock Ledger)
+      reports/        ReportsView.tsx (KPIs, SVG charts, Sales/GST/Valuation/Profit/Dead Stock reports, Audit log, CSV/Excel/PDF, full backup)
       generator/      GeneratorView.tsx
       history/        HistoryView.tsx
-      settings/       SettingsView.tsx
-    lib/              gst.ts, productValidation.ts, productsApi.ts, supabase.ts, storage.ts, feedback.ts, smartParser.ts, checkDigits.ts, codeRenderer.ts, qrPayloads.ts
-    types/            barcode.ts, product.ts
+      settings/       SettingsView.tsx (preferences, Admin Staff/Admin user management, JSON backup)
+    lib/              gst.ts, productValidation.ts, barcodeFieldHelpers.ts, productsApi.ts, inventoryApi.ts, authApi.ts, reportsEngine.ts, reportExports.ts, supabase.ts, storage.ts, feedback.ts, smartParser.ts, checkDigits.ts, codeRenderer.ts, qrPayloads.ts
+    types/            barcode.ts, product.ts, inventory.ts
   public/             PWA icons and favicon
 ```
 
@@ -109,14 +111,19 @@ These rules apply to every task.
 - Product form + validation: `src/components/ProductForm.tsx` + `src/lib/productValidation.ts`
 - Product card: `src/components/ProductCard.tsx`
 - Product list + CSV/Excel: `src/features/products/ProductsView.tsx`
+- Billing / POS checkout: `src/components/BillCheckoutPanel.tsx` + `src/lib/inventoryApi.ts`
+- Inventory & stock ledger: `src/features/inventory/InventoryView.tsx`
+- Reports & exports: `src/features/reports/ReportsView.tsx` + `src/lib/reportsEngine.ts` + `src/lib/reportExports.ts`
+- Auth & roles: `src/components/AuthGate.tsx` + `src/lib/authApi.ts`
 - GST calculation engine: `src/lib/gst.ts` (`src/lib/gst.test.ts`)
-- DB client / schema: `src/lib/supabase.ts`, `src/lib/productsApi.ts`, `supabase/migrations/202612200001_create_products.sql`
-- Invoice / PDF generation: `<Phase 2>`
+- DB client / schema: `src/lib/supabase.ts`, `supabase/migrations/202612200001_create_products.sql`, `supabase/migrations/202612200002_inventory_billing_reports_roles.sql`
+- Invoice / PDF generation: `src/lib/reportExports.ts` (`exportInvoicePdf`, `exportCreditNotePdf`)
 
 ## 7. Progress log (newest first)
 
 Format: `YYYY-MM-DD | phase | what was done | files touched | tested how | status`
 
+- 2026-12-20 | Phase 2 & 3 | Added persistent GST billing (`bills`, `bill_items`) with atomic stock deduction & soft-cancel restore, append-only `stock_ledger`, Stock In (+1 repeat scan), Adjustments, Stock-take, Variants, Low-Stock alerts + reorder export, Returns + Credit Notes (`credit_notes`), Reports Dashboard (KPIs, SVG charts, Sales/GST/Valuation/Profit/Dead Stock + CSV/Excel/PDF), Admin/Staff PIN login (`shop_users`), `audit_logs`, and full JSON backup | `supabase/migrations/202612200002_inventory_billing_reports_roles.sql`, `src/types/inventory.ts`, `src/lib/inventoryApi.ts`, `src/lib/authApi.ts`, `src/lib/reportsEngine.ts`, `src/lib/reportExports.ts`, `src/components/BillCheckoutPanel.tsx`, `src/components/AuthGate.tsx`, `src/features/inventory/InventoryView.tsx`, `src/features/reports/ReportsView.tsx`, `src/features/settings/SettingsView.tsx`, `src/App.tsx` | `npm run typecheck`, `npm run lint`, `npm test` (39 passed), `npm run build`, live Postgres RPC transaction test | done
 - 2026-12-20 | Phase 1 | Added Supabase `products` schema + Storage bucket + server trigger validation, GST engine, `ProductForm`, `ProductCard`, `BarcodeScanner`, scan-to-lookup & continuous mode, `ProductsView` with search/filter/sort/CSV/Excel | `supabase/migrations/202612200001_create_products.sql`, `src/lib/*`, `src/components/*`, `src/features/scanner/ScannerView.tsx`, `src/features/products/ProductsView.tsx`, `src/App.tsx`, `src/index.css` | `npm run typecheck`, `npm run lint`, `npm test` (24 passed), `npm run build`, Postgres SQL checks | done
 - `<date>` | Phase 0 | Scanner live on Vercel | n/a | manual | done
 - *(add new entries above this line)*
@@ -125,6 +132,7 @@ Format: `YYYY-MM-DD | phase | what was done | files touched | tested how | statu
 
 Format: `YYYY-MM-DD | decision | reason`
 
+- 2026-12-20 | Variants stored as child rows in `public.products` linked via `parent_product_id`, and Admin/Staff PIN authentication implemented via `pgcrypto` bcrypt RPCs in Postgres | Keeps variant barcode scanning, stock ledger, and billing uniform without duplicating tables; PIN hashes are never exposed to browser clients.
 - 2026-12-20 | Added public Supabase URL and `sb_publishable_...` fallback in `src/lib/supabase.ts` (overridden by env vars when set) | Fixes "Database is not configured" on Vercel deployments where `VITE_SUPABASE_*` env vars aren't set yet; no secret keys are stored in code.
 - 2026-12-20 | Phase 1 uses Supabase (`public.products` + `product-images` bucket) with client + Postgres trigger/CHECK validation and open shop RLS (`anon, authenticated`) until Phase 3 adds user auth/roles | Persistent cross-device inventory without blocking single-shop onboarding; secrets kept out of code via `VITE_SUPABASE_URL` & `VITE_SUPABASE_PUBLISHABLE_KEY`.
 - `<date>` | Name, price and GST are the only mandatory product fields | Keeps registration fast; the rest is optional.
@@ -134,7 +142,7 @@ Format: `YYYY-MM-DD | decision | reason`
 ## 9. Open issues and TODO
 
 - [ ] Optionally set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in Vercel project settings if rotating or pointing to a different Supabase project.
-- [ ] Phase 3: Tighten RLS policies in `public.products` and `storage.objects` once shop authentication & roles are introduced.
+- [ ] Optional: add thermal 58mm/80mm ESC/POS print layout or Supabase Auth JWT session tokens if expanding to multi-branch cloud accounts.
 - *(agent: add anything you find but were not asked to fix, instead of fixing it silently)*
 
 ## 10. Working agreement for every task
