@@ -23,6 +23,9 @@ describe('Barcode Studio App', () => {
     fireEvent.click(themeBtn);
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
 
+    fireEvent.click(screen.getAllByRole('button', { name: /Products/i })[0]!);
+    expect(screen.getByRole('heading', { name: /Products Inventory/i })).toBeInTheDocument();
+
     fireEvent.click(screen.getAllByRole('button', { name: /Generator/i })[0]!);
     expect(screen.getByRole('heading', { name: /Code Generator/i })).toBeInTheDocument();
 
