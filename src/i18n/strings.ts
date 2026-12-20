@@ -1,8 +1,9 @@
 export const strings = {
   appName: 'Barcode Studio',
-  appTagline: 'Scan, parse & generate codes offline',
+  appTagline: 'Scan, register & manage shop inventory',
   nav: {
     scanner: 'Scanner',
+    products: 'Products',
     generator: 'Generator',
     history: 'History',
     settings: 'Settings',

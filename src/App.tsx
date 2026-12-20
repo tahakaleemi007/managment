@@ -1,14 +1,17 @@
-import { Camera, Download, History, Moon, QrCode, Settings as SettingsIcon, Sun } from 'lucide-react';
+import { Camera, Download, History, Moon, Package, QrCode, Settings as SettingsIcon, Sun } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { GeneratorView } from '@/features/generator/GeneratorView';
 import { HistoryView } from '@/features/history/HistoryView';
+import { ProductsView } from '@/features/products/ProductsView';
 import { ScannerView } from '@/features/scanner/ScannerView';
 import { SettingsView } from '@/features/settings/SettingsView';
 import { strings } from '@/i18n/strings';
 import {
+  loadBillList,
   loadGeneratedHistory,
   loadScanHistory,
   loadSettings,
+  saveBillList,
   saveGeneratedHistory,
   saveScanHistory,
   saveSettings,
@@ -19,6 +22,7 @@ import type {
   GeneratedHistoryItem,
   ScanHistoryItem,
 } from '@/types/barcode';
+import type { BillListItem, Product } from '@/types/product';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -27,6 +31,7 @@ interface BeforeInstallPromptEvent extends Event {
 
 const NAV_ITEMS: Array<{ id: AppTab; label: string; icon: typeof Camera }> = [
   { id: 'scanner', label: strings.nav.scanner, icon: Camera },
+  { id: 'products', label: strings.nav.products, icon: Package },
   { id: 'generator', label: strings.nav.generator, icon: QrCode },
   { id: 'history', label: strings.nav.history, icon: History },
   { id: 'settings', label: strings.nav.settings, icon: SettingsIcon },
@@ -37,6 +42,8 @@ export function App() {
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
   const [scans, setScans] = useState<ScanHistoryItem[]>(() => loadScanHistory());
   const [generated, setGenerated] = useState<GeneratedHistoryItem[]>(() => loadGeneratedHistory());
+  const [billItems, setBillItems] = useState<BillListItem[]>(() => loadBillList());
+  const [productsRefreshSignal, setProductsRefreshSignal] = useState(0);
   const [regenerateSeed, setRegenerateSeed] = useState<GeneratedHistoryItem | null>(null);
   const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
 
@@ -98,6 +105,57 @@ export function App() {
     },
     [],
   );
+
+  const handleAddToBill = useCallback((product: Product) => {
+    setBillItems((prev) => {
+      const idx = prev.findIndex((x) => x.product.id === product.id);
+      const next =
+        idx >= 0
+          ? prev.map((x, i) =>
+              i === idx ? { product, quantity: x.quantity + 1 } : x,
+            )
+          : [...prev, { product, quantity: 1 }];
+      saveBillList(next);
+      return next;
+    });
+  }, []);
+
+  const handleUpdateBillQty = useCallback((productId: string, delta: number) => {
+    setBillItems((prev) => {
+      const next = prev
+        .map((x) =>
+          x.product.id === productId ? { ...x, quantity: x.quantity + delta } : x,
+        )
+        .filter((x) => x.quantity > 0);
+      saveBillList(next);
+      return next;
+    });
+  }, []);
+
+  const handleClearBill = useCallback(() => {
+    setBillItems([]);
+    saveBillList([]);
+  }, []);
+
+  const handleBillProductUpdated = useCallback((updated: Product) => {
+    setBillItems((prev) => {
+      if (!prev.some((x) => x.product.id === updated.id)) return prev;
+      const next = prev.map((x) =>
+        x.product.id === updated.id ? { ...x, product: updated } : x,
+      );
+      saveBillList(next);
+      return next;
+    });
+  }, []);
+
+  const handleBillProductDeleted = useCallback((productId: string) => {
+    setBillItems((prev) => {
+      if (!prev.some((x) => x.product.id === productId)) return prev;
+      const next = prev.filter((x) => x.product.id !== productId);
+      saveBillList(next);
+      return next;
+    });
+  }, []);
 
   return (
     <div className="app-shell">
@@ -164,10 +222,25 @@ export function App() {
             defaultCamera={settings.defaultCamera}
             soundEnabled={settings.soundEnabled}
             vibrationEnabled={settings.vibrationEnabled}
+            billItems={billItems}
             onToggleSound={() =>
               updateSettings({ ...settings, soundEnabled: !settings.soundEnabled })
             }
             onScanRecorded={handleScanRecorded}
+            onAddToBill={handleAddToBill}
+            onUpdateBillQty={handleUpdateBillQty}
+            onClearBill={handleClearBill}
+            onProductChanged={() => setProductsRefreshSignal((n) => n + 1)}
+          />
+        ) : null}
+
+        {activeTab === 'products' ? (
+          <ProductsView
+            refreshSignal={productsRefreshSignal}
+            billItems={billItems}
+            onAddToBill={handleAddToBill}
+            onProductUpdated={handleBillProductUpdated}
+            onProductDeleted={handleBillProductDeleted}
           />
         ) : null}
 
