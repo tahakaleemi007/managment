@@ -125,6 +125,7 @@ Format: `YYYY-MM-DD | phase | what was done | files touched | tested how | statu
 
 Format: `YYYY-MM-DD | decision | reason`
 
+- 2026-12-20 | Added public Supabase URL and `sb_publishable_...` fallback in `src/lib/supabase.ts` (overridden by env vars when set) | Fixes "Database is not configured" on Vercel deployments where `VITE_SUPABASE_*` env vars aren't set yet; no secret keys are stored in code.
 - 2026-12-20 | Phase 1 uses Supabase (`public.products` + `product-images` bucket) with client + Postgres trigger/CHECK validation and open shop RLS (`anon, authenticated`) until Phase 3 adds user auth/roles | Persistent cross-device inventory without blocking single-shop onboarding; secrets kept out of code via `VITE_SUPABASE_URL` & `VITE_SUPABASE_PUBLISHABLE_KEY`.
 - `<date>` | Name, price and GST are the only mandatory product fields | Keeps registration fast; the rest is optional.
 - `<date>` | Prices stored with a `price_includes_gst` flag | Shop may enter either type.
@@ -132,7 +133,7 @@ Format: `YYYY-MM-DD | decision | reason`
 
 ## 9. Open issues and TODO
 
-- [ ] Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in Vercel project settings so `https://managment-eta.vercel.app/` connects to Supabase in production.
+- [ ] Optionally set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in Vercel project settings if rotating or pointing to a different Supabase project.
 - [ ] Phase 3: Tighten RLS policies in `public.products` and `storage.objects` once shop authentication & roles are introduced.
 - *(agent: add anything you find but were not asked to fix, instead of fixing it silently)*
 
