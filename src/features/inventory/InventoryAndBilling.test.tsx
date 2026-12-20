@@ -158,9 +158,12 @@ describe('Billing oversell guard, cancel, returns, low-stock, and variants', () 
     fireEvent.click(screen.getByRole('tab', { name: /Low Stock \(1\)/i }));
     expect(screen.getByText(/2 pcs left/i)).toBeInTheDocument();
 
-    // Bills & Returns: return item -> credit note
+    // Bills & Returns: expand items, return item -> credit note
     fireEvent.click(screen.getByRole('tab', { name: /Bills & Returns/i }));
     expect(await screen.findByText('INV-20261220-ABC123')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Items \(1\)/i }));
+    expect(screen.getByText(/Cotton Shirt \(M \/ Navy\)/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Print 80mm/i })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Return items/i }));
     fireEvent.change(screen.getByLabelText(/Return qty for Cotton Shirt/i), {

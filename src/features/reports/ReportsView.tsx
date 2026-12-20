@@ -32,6 +32,7 @@ import {
   computeTopProducts,
   filterBillsByDateRange,
   filterCreditNotesByDateRange,
+  getBillNetGrandTotal,
 } from '@/lib/reportsEngine';
 import { downloadBlob } from '@/lib/storage';
 import type { AuditLogEntry, BillRecord, CreditNoteRecord } from '@/types/inventory';
@@ -59,41 +60,48 @@ export function ReportsView({ onOpenLowStock }: ReportsViewProps) {
   const [activeReport, setActiveReport] = useState<ReportTab>('sales');
   const [backingUp, setBackingUp] = useState(false);
 
+  const loadReportsSnapshot = useCallback(async () => {
+    const allBills: BillRecord[] = [];
+    let page = 1;
+    while (page <= 10) {
+      const res = await listBills({ page, pageSize: 200 });
+      allBills.push(...res.items);
+      if (allBills.length >= res.total || res.items.length < 200) break;
+      page += 1;
+    }
+    const [cnRes, prods, auditRes] = await Promise.all([
+      listCreditNotes({ page: 1, pageSize: 200 }),
+      listProducts(),
+      listAuditLogs({ page: 1, pageSize: 100 }),
+    ]);
+    return { allBills, creditNotes: cnRes.items, prods, auditLogs: auditRes.items };
+  }, []);
+
   const fetchAll = useCallback(async () => {
     setLoading(true);
     setErrorMsg(null);
     try {
-      const [billsRes, cnRes, prods, auditRes] = await Promise.all([
-        listBills({ page: 1, pageSize: 200 }),
-        listCreditNotes({ page: 1, pageSize: 100 }),
-        listProducts(),
-        listAuditLogs({ page: 1, pageSize: 60 }),
-      ]);
-      setBills(billsRes.items);
-      setCreditNotes(cnRes.items);
-      setProducts(prods);
-      setAuditLogs(auditRes.items);
+      const snap = await loadReportsSnapshot();
+      setBills(snap.allBills);
+      setCreditNotes(snap.creditNotes);
+      setProducts(snap.prods);
+      setAuditLogs(snap.auditLogs);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to load reports data.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [loadReportsSnapshot]);
 
   useEffect(() => {
     let active = true;
-    Promise.all([
-      listBills({ page: 1, pageSize: 200 }),
-      listCreditNotes({ page: 1, pageSize: 100 }),
-      listProducts(),
-      listAuditLogs({ page: 1, pageSize: 60 }),
-    ])
-      .then(([billsRes, cnRes, prods, auditRes]) => {
+    loadReportsSnapshot()
+      .then((snap) => {
         if (!active) return;
-        setBills(billsRes.items);
-        setCreditNotes(cnRes.items);
-        setProducts(prods);
-        setAuditLogs(auditRes.items);
+        setBills(snap.allBills);
+        setCreditNotes(snap.creditNotes);
+        setProducts(snap.prods);
+        setAuditLogs(snap.auditLogs);
         setErrorMsg(null);
       })
       .catch((err) => {
@@ -106,7 +114,7 @@ export function ReportsView({ onOpenLowStock }: ReportsViewProps) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [loadReportsSnapshot]);
 
   const kpis = useMemo(
     () => computeDashboardKpis(bills, creditNotes, products),
@@ -155,7 +163,7 @@ export function ReportsView({ onOpenLowStock }: ReportsViewProps) {
       return {
         filenameBase: 'sales-report',
         title: `Sales Report (${rangeLabel})`,
-        headers: ['Invoice', 'Date', 'Status', 'Payment', 'Customer', 'Taxable', 'GST', 'Total'],
+        headers: ['Invoice', 'Date', 'Status', 'Payment', 'Customer', 'Taxable', 'GST', 'Billed Total', 'Net Total'],
         rows: filteredBills.map((b) => [
           b.invoice_number,
           b.created_at.slice(0, 10),
@@ -165,6 +173,7 @@ export function ReportsView({ onOpenLowStock }: ReportsViewProps) {
           b.taxable_total,
           b.gst_total,
           b.grand_total,
+          getBillNetGrandTotal(b),
         ]),
       };
     }
@@ -607,7 +616,8 @@ export function ReportsView({ onOpenLowStock }: ReportsViewProps) {
                     <th>Mode</th>
                     <th>Taxable</th>
                     <th>GST</th>
-                    <th>Total</th>
+                    <th>Billed</th>
+                    <th>Net Total</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -619,7 +629,8 @@ export function ReportsView({ onOpenLowStock }: ReportsViewProps) {
                       <td>{b.payment_mode.toUpperCase()}</td>
                       <td>{formatInr(b.taxable_total)}</td>
                       <td>{formatInr(b.gst_total)}</td>
-                      <td className="font-semibold">{formatInr(b.grand_total)}</td>
+                      <td>{formatInr(b.grand_total)}</td>
+                      <td className="font-semibold">{formatInr(getBillNetGrandTotal(b))}</td>
                     </tr>
                   ))}
                 </tbody>

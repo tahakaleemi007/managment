@@ -4,6 +4,7 @@ import {
   FileText,
   Minus,
   Plus,
+  Printer,
   Receipt,
   ShoppingBag,
   Trash2,
@@ -11,7 +12,7 @@ import {
 import { useMemo, useState } from 'react';
 import { calculateBillSummary, formatInr } from '@/lib/gst';
 import { finalizeBill, getBillByInvoiceNumber } from '@/lib/inventoryApi';
-import { exportInvoicePdf } from '@/lib/reportExports';
+import { exportInvoicePdf, printThermalInvoice } from '@/lib/reportExports';
 import type { BillRecord, PaymentMode, SupplyType, UserRole } from '@/types/inventory';
 import type { BillListItem } from '@/types/product';
 
@@ -113,7 +114,7 @@ export function BillCheckoutPanel({
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 className="btn btn-primary btn-sm touch-btn"
@@ -121,6 +122,14 @@ export function BillCheckoutPanel({
               >
                 <FileText size={14} aria-hidden="true" />
                 <span>Invoice PDF</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm touch-btn"
+                onClick={() => printThermalInvoice(lastInvoice, 80)}
+              >
+                <Printer size={14} aria-hidden="true" />
+                <span>Print 80mm</span>
               </button>
               <button
                 type="button"

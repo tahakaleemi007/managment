@@ -182,3 +182,36 @@ export async function adminCreateShopUser(params: {
     active: Boolean(row.active),
   };
 }
+
+export async function adminUpdateShopUser(params: {
+  adminUsername: string;
+  adminPasscode: string;
+  targetUserId: string;
+  active?: boolean;
+  newPasscode?: string;
+}): Promise<ShopUser> {
+  assertReady();
+  const supabase = getSupabaseClient();
+  const { data, error } = await supabase.rpc('admin_update_shop_user', {
+    p_admin_username: params.adminUsername.trim().toLowerCase(),
+    p_admin_passcode: params.adminPasscode,
+    p_target_user_id: params.targetUserId,
+    p_active: params.active ?? null,
+    p_new_passcode: params.newPasscode ?? null,
+  });
+
+  if (error) {
+    if (isNetworkFailure(error)) throw new OfflineDatabaseError();
+    throw new Error(error.message);
+  }
+
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) throw new Error('Failed to update user.');
+  return {
+    id: String(row.id),
+    username: String(row.username),
+    display_name: String(row.display_name),
+    role: String(row.role) as UserRole,
+    active: Boolean(row.active),
+  };
+}

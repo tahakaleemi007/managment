@@ -1,7 +1,7 @@
 import { Camera, Database, Download, Moon, Shield, Smartphone, Sun, UserPlus, Volume2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { strings } from '@/i18n/strings';
-import { adminCreateShopUser, listShopAccounts } from '@/lib/authApi';
+import { adminCreateShopUser, adminUpdateShopUser, listShopAccounts } from '@/lib/authApi';
 import { exportAllShopData } from '@/lib/inventoryApi';
 import { downloadBlob } from '@/lib/storage';
 import type { AppSettings, CameraFacing, ExportFormat } from '@/types/barcode';
@@ -36,6 +36,9 @@ export function SettingsView({
   const [userErr, setUserErr] = useState<string | null>(null);
   const [savingUser, setSavingUser] = useState(false);
   const [backingUp, setBackingUp] = useState(false);
+  const [manageTarget, setManageTarget] = useState<ShopUser | null>(null);
+  const [resetPinVal, setResetPinVal] = useState('');
+  const [manageAdminPin, setManageAdminPin] = useState('');
 
   useEffect(() => {
     if (currentUser?.role !== 'admin') return;
@@ -73,6 +76,32 @@ export function SettingsView({
       setUserMsg(`Created ${created.role} account "${created.display_name}".`);
     } catch (err) {
       setUserErr(err instanceof Error ? err.message : 'Could not create user.');
+    } finally {
+      setSavingUser(false);
+    }
+  };
+
+  const handleManageUser = async (e: FormEvent, nextActive?: boolean) => {
+    e.preventDefault();
+    if (!currentUser || currentUser.role !== 'admin' || !manageTarget) return;
+    setUserErr(null);
+    setUserMsg(null);
+    setSavingUser(true);
+    try {
+      const updated = await adminUpdateShopUser({
+        adminUsername: currentUser.username,
+        adminPasscode: manageAdminPin,
+        targetUserId: manageTarget.id,
+        active: nextActive,
+        newPasscode: resetPinVal.trim() ? resetPinVal : undefined,
+      });
+      setAccounts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+      setUserMsg(`Updated "${updated.display_name}" (${updated.active ? 'active' : 'disabled'}).`);
+      setManageTarget(null);
+      setResetPinVal('');
+      setManageAdminPin('');
+    } catch (err) {
+      setUserErr(err instanceof Error ? err.message : 'Could not update account.');
     } finally {
       setSavingUser(false);
     }
@@ -214,16 +243,85 @@ export function SettingsView({
             {accounts.length > 0 ? (
               <ul className="space-y-1.5">
                 {accounts.map((acc) => (
-                  <li key={acc.id} className="bill-list-row text-xs">
+                  <li key={acc.id} className="bill-list-row flex-wrap text-xs">
                     <span>
-                      <strong>{acc.display_name}</strong> (@{acc.username})
+                      <strong>{acc.display_name}</strong> (@{acc.username}){' '}
+                      {!acc.active ? <span className="badge badge-error">Disabled</span> : null}
                     </span>
-                    <span className={`badge ${acc.role === 'admin' ? 'badge-accent' : ''}`}>
-                      {acc.role.toUpperCase()}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className={`badge ${acc.role === 'admin' ? 'badge-accent' : ''}`}>
+                        {acc.role.toUpperCase()}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => {
+                          setManageTarget(acc);
+                          setResetPinVal('');
+                          setManageAdminPin('');
+                        }}
+                      >
+                        Manage
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>
+            ) : null}
+
+            {manageTarget ? (
+              <form
+                onSubmit={(e) => void handleManageUser(e)}
+                className="space-y-2 rounded-md border border-subtle p-3"
+              >
+                <div className="flex items-center justify-between">
+                  <strong className="text-xs">
+                    Manage {manageTarget.display_name} (@{manageTarget.username})
+                  </strong>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setManageTarget(null)}
+                  >
+                    Close
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    className="input"
+                    minLength={4}
+                    placeholder="New PIN (optional, min 4 chars)"
+                    value={resetPinVal}
+                    onChange={(e) => setResetPinVal(e.target.value)}
+                  />
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    className="input"
+                    required
+                    placeholder="Your Admin PIN *"
+                    value={manageAdminPin}
+                    onChange={(e) => setManageAdminPin(e.target.value)}
+                  />
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button type="submit" className="btn btn-primary btn-sm" disabled={savingUser}>
+                    Save PIN
+                  </button>
+                  {manageTarget.id !== currentUser.id ? (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={savingUser || !manageAdminPin}
+                      onClick={(e) => void handleManageUser(e, !manageTarget.active)}
+                    >
+                      {manageTarget.active ? 'Disable account' : 'Enable account'}
+                    </button>
+                  ) : null}
+                </div>
+              </form>
             ) : null}
 
             <form onSubmit={(e) => void handleCreateUser(e)} className="space-y-3 border-t pt-3">

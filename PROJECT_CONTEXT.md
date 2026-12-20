@@ -116,13 +116,14 @@ These rules apply to every task.
 - Reports & exports: `src/features/reports/ReportsView.tsx` + `src/lib/reportsEngine.ts` + `src/lib/reportExports.ts`
 - Auth & roles: `src/components/AuthGate.tsx` + `src/lib/authApi.ts`
 - GST calculation engine: `src/lib/gst.ts` (`src/lib/gst.test.ts`)
-- DB client / schema: `src/lib/supabase.ts`, `supabase/migrations/202612200001_create_products.sql`, `supabase/migrations/202612200002_inventory_billing_reports_roles.sql`
-- Invoice / PDF generation: `src/lib/reportExports.ts` (`exportInvoicePdf`, `exportCreditNotePdf`)
+- DB client / schema: `src/lib/supabase.ts`, `supabase/migrations/202612200001_create_products.sql`, `supabase/migrations/202612200002_inventory_billing_reports_roles.sql`, `supabase/migrations/202612200003_admin_user_controls.sql`
+- Invoice / PDF generation: `src/lib/reportExports.ts` (`exportInvoicePdf`, `exportCreditNotePdf`, `printThermalInvoice`)
 
 ## 7. Progress log (newest first)
 
 Format: `YYYY-MM-DD | phase | what was done | files touched | tested how | status`
 
+- 2026-12-20 | Phase 2 & 3 | Refined models, charts, modals, and thermal printing: added `admin_update_shop_user` RPC (activate/deactivate & PIN reset), synced bill cart product stock/prices in `App.tsx`, reconciled sales trend & payment charts net of returns, added 58/80mm thermal receipt printing (`printThermalInvoice`), expandable bill items & modal cancel/return dialogs, and paginated full-bill fetch in Reports | `supabase/migrations/202612200003_admin_user_controls.sql`, `src/lib/authApi.ts`, `src/lib/reportsEngine.ts`, `src/lib/reportExports.ts`, `src/App.tsx`, `src/components/BillCheckoutPanel.tsx`, `src/features/inventory/InventoryView.tsx`, `src/features/reports/ReportsView.tsx`, `src/features/settings/SettingsView.tsx`, `src/App.test.tsx`, `src/lib/reportsEngine.test.ts`, `src/features/inventory/InventoryAndBilling.test.tsx` | `npm run typecheck`, `npm run lint`, `npm test` (40 passed), `npm run build` | done
 - 2026-12-20 | Phase 2 & 3 | Added persistent GST billing (`bills`, `bill_items`) with atomic stock deduction & soft-cancel restore, append-only `stock_ledger`, Stock In (+1 repeat scan), Adjustments, Stock-take, Variants, Low-Stock alerts + reorder export, Returns + Credit Notes (`credit_notes`), Reports Dashboard (KPIs, SVG charts, Sales/GST/Valuation/Profit/Dead Stock + CSV/Excel/PDF), Admin/Staff PIN login (`shop_users`), `audit_logs`, and full JSON backup | `supabase/migrations/202612200002_inventory_billing_reports_roles.sql`, `src/types/inventory.ts`, `src/lib/inventoryApi.ts`, `src/lib/authApi.ts`, `src/lib/reportsEngine.ts`, `src/lib/reportExports.ts`, `src/components/BillCheckoutPanel.tsx`, `src/components/AuthGate.tsx`, `src/features/inventory/InventoryView.tsx`, `src/features/reports/ReportsView.tsx`, `src/features/settings/SettingsView.tsx`, `src/App.tsx` | `npm run typecheck`, `npm run lint`, `npm test` (39 passed), `npm run build`, live Postgres RPC transaction test | done
 - 2026-12-20 | Phase 1 | Added Supabase `products` schema + Storage bucket + server trigger validation, GST engine, `ProductForm`, `ProductCard`, `BarcodeScanner`, scan-to-lookup & continuous mode, `ProductsView` with search/filter/sort/CSV/Excel | `supabase/migrations/202612200001_create_products.sql`, `src/lib/*`, `src/components/*`, `src/features/scanner/ScannerView.tsx`, `src/features/products/ProductsView.tsx`, `src/App.tsx`, `src/index.css` | `npm run typecheck`, `npm run lint`, `npm test` (24 passed), `npm run build`, Postgres SQL checks | done
 - `<date>` | Phase 0 | Scanner live on Vercel | n/a | manual | done
@@ -142,7 +143,7 @@ Format: `YYYY-MM-DD | decision | reason`
 ## 9. Open issues and TODO
 
 - [ ] Optionally set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in Vercel project settings if rotating or pointing to a different Supabase project.
-- [ ] Optional: add thermal 58mm/80mm ESC/POS print layout or Supabase Auth JWT session tokens if expanding to multi-branch cloud accounts.
+- [ ] Optional: add Supabase Auth JWT session tokens if expanding to multi-branch cloud accounts.
 - *(agent: add anything you find but were not asked to fix, instead of fixing it silently)*
 
 ## 10. Working agreement for every task

@@ -7,7 +7,9 @@ import {
   computeCategorySales,
   computeDashboardKpis,
   computePaymentModeSales,
+  computeSalesTrend,
   computeTopProducts,
+  getBillNetGrandTotal,
 } from '@/lib/reportsEngine';
 import type { BillRecord, CreditNoteRecord } from '@/types/inventory';
 import type { Product } from '@/types/product';
@@ -218,5 +220,20 @@ describe('reportsEngine calculations', () => {
       totalGstCollected: 0,
       lowStockCount: 0,
     });
+  });
+
+  it('reconciles trend and payment mode charts net of returned quantities', () => {
+    const partialReturnBill: BillRecord = {
+      ...sampleBills[0]!,
+      items: [
+        sampleBills[0]!.items[0]!,
+        { ...sampleBills[0]!.items[1]!, returned_quantity: 1 },
+      ],
+    };
+    expect(getBillNetGrandTotal(partialReturnBill)).toBe(525);
+    expect(computeSalesTrend([partialReturnBill], 'daily')[0]?.sales).toBe(525);
+    expect(
+      computePaymentModeSales([partialReturnBill]).find((p) => p.label === 'UPI')?.amount,
+    ).toBe(525);
   });
 });

@@ -161,6 +161,18 @@ export function computeDashboardKpis(
   };
 }
 
+export function getBillNetGrandTotal(bill: BillRecord): number {
+  if (bill.status === 'cancelled') return 0;
+  if (!bill.items || bill.items.length === 0) return bill.grand_total;
+  let raw = 0;
+  for (const item of bill.items) {
+    const netQty = Math.max(0, item.quantity - item.returned_quantity);
+    if (netQty <= 0) continue;
+    raw += (item.line_total / item.quantity) * netQty;
+  }
+  return roundCurrency(raw);
+}
+
 export function computeSalesTrend(
   bills: BillRecord[],
   granularity: 'daily' | 'weekly' | 'monthly',
@@ -182,7 +194,7 @@ export function computeSalesTrend(
       key = d.toISOString().slice(0, 10);
     }
     const cur = map.get(key) ?? { sales: 0, bills: 0 };
-    cur.sales += bill.grand_total;
+    cur.sales += getBillNetGrandTotal(bill);
     cur.bills += 1;
     map.set(key, cur);
   }
@@ -262,7 +274,7 @@ export function computePaymentModeSales(bills: BillRecord[]): GroupSalesRow[] {
 
   for (const bill of finalized) {
     const cur = map.get(bill.payment_mode) ?? { amount: 0, count: 0 };
-    cur.amount += bill.grand_total;
+    cur.amount += getBillNetGrandTotal(bill);
     cur.count += 1;
     map.set(bill.payment_mode, cur);
   }

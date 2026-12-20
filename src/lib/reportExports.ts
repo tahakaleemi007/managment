@@ -228,3 +228,96 @@ export function exportCreditNotePdf(note: CreditNoteRecord): void {
   doc.text(`Total Credit: ${formatInr(note.grand_total).replace('₹', 'INR ')}`, 40, y);
   doc.save(`${note.credit_note_number}.pdf`);
 }
+
+/**
+ * Prints a 58mm or 80mm thermal POS receipt via an isolated iframe.
+ */
+export function printThermalInvoice(bill: BillRecord, widthMm: 58 | 80 = 80): void {
+  const itemRows = bill.items
+    .map((item) => {
+      const label = escapeXml(
+        item.variant ? `${item.product_name} (${item.variant})` : item.product_name,
+      );
+      return `<tr>
+        <td>${label}<br/><small>${item.quantity} x ${escapeXml(formatInr(item.unit_price))} (${item.gst_percent}% GST)</small></td>
+        <td style="text-align:right;vertical-align:top;">${escapeXml(formatInr(item.line_total))}</td>
+      </tr>`;
+    })
+    .join('');
+
+  const taxLines =
+    bill.supply_type === 'intra'
+      ? `<div><span>CGST</span><span>${escapeXml(formatInr(bill.cgst_total))}</span></div>
+         <div><span>SGST</span><span>${escapeXml(formatInr(bill.sgst_total))}</span></div>`
+      : `<div><span>IGST</span><span>${escapeXml(formatInr(bill.igst_total))}</span></div>`;
+
+  const html = `<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>${escapeXml(bill.invoice_number)}</title>
+    <style>
+      @page { size: ${widthMm}mm auto; margin: 3mm; }
+      body {
+        width: ${widthMm - 6}mm;
+        margin: 0 auto;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: ${widthMm === 58 ? '10px' : '11px'};
+        color: #000;
+        background: #fff;
+      }
+      .center { text-align: center; }
+      .hr { border-top: 1px dashed #000; margin: 6px 0; }
+      table { width: 100%; border-collapse: collapse; }
+      td { padding: 2px 0; }
+      .row { display: flex; justify-content: space-between; margin: 2px 0; }
+      .tot { font-weight: 700; font-size: ${widthMm === 58 ? '12px' : '13px'}; }
+    </style>
+  </head>
+  <body>
+    <div class="center">
+      <strong>TAX INVOICE</strong><br/>
+      <span>${escapeXml(bill.invoice_number)}</span><br/>
+      <small>${escapeXml(new Date(bill.created_at).toLocaleString())}</small><br/>
+      <small>Mode: ${escapeXml(bill.payment_mode.toUpperCase())}${bill.status === 'cancelled' ? ' · CANCELLED' : ''}</small>
+    </div>
+    ${bill.customer_name ? `<div>Customer: ${escapeXml(bill.customer_name)}</div>` : ''}
+    <div class="hr"></div>
+    <table>${itemRows}</table>
+    <div class="hr"></div>
+    <div class="row"><span>Taxable</span><span>${escapeXml(formatInr(bill.taxable_total))}</span></div>
+    ${taxLines.replace(/<div>/g, '<div class="row">')}
+    <div class="hr"></div>
+    <div class="row tot"><span>TOTAL</span><span>${escapeXml(formatInr(bill.grand_total))}</span></div>
+    ${bill.cancel_reason ? `<div class="hr"></div><div>CANCELLED: ${escapeXml(bill.cancel_reason)}</div>` : ''}
+    <div class="hr"></div>
+    <div class="center"><small>Thank you!</small></div>
+  </body>
+</html>`;
+
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  iframe.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(iframe);
+
+  const cleanup = () => setTimeout(() => iframe.remove(), 1000);
+  try {
+    const doc = iframe.contentWindow?.document;
+    if (doc && iframe.contentWindow) {
+      doc.open();
+      doc.write(html);
+      doc.close();
+      iframe.contentWindow.focus();
+      iframe.contentWindow.print();
+      cleanup();
+      return;
+    }
+  } catch {
+    // Fallback below
+  }
+  cleanup();
+  window.print();
+}

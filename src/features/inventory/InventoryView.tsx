@@ -2,6 +2,8 @@ import {
   AlertTriangle,
   ArrowDownUp,
   Check,
+  ChevronDown,
+  ChevronUp,
   ClipboardCheck,
   FileSpreadsheet,
   FileText,
@@ -9,10 +11,12 @@ import {
   Loader2,
   PackagePlus,
   Plus,
+  Printer,
   RefreshCw,
   RotateCcw,
   ScanLine,
   Search,
+  X,
   XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -34,6 +38,7 @@ import {
   exportInvoicePdf,
   exportTabularCsv,
   exportTabularExcel,
+  printThermalInvoice,
 } from '@/lib/reportExports';
 import { generateUniqueStoreEan13 } from '@/lib/barcodeFieldHelpers';
 import type {
@@ -116,6 +121,7 @@ export function InventoryView({
   const [returnBill, setReturnBill] = useState<BillRecord | null>(null);
   const [returnQtys, setReturnQtys] = useState<Record<string, string>>({});
   const [returnReason, setReturnReason] = useState('');
+  const [expandedBillId, setExpandedBillId] = useState<string | null>(null);
 
   // Ledger state
   const [ledgerRows, setLedgerRows] = useState<StockLedgerEntry[]>([]);
@@ -1217,10 +1223,34 @@ export function InventoryView({
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
+                        onClick={() =>
+                          setExpandedBillId((cur) => (cur === bill.id ? null : bill.id))
+                        }
+                      >
+                        {expandedBillId === bill.id ? (
+                          <ChevronUp size={14} />
+                        ) : (
+                          <ChevronDown size={14} />
+                        )}
+                        <span>Items ({bill.items.length})</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
                         onClick={() => exportInvoicePdf(bill)}
                       >
                         <FileText size={14} />
                         <span>Invoice PDF</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => printThermalInvoice(bill, 80)}
+                      >
+                        <Printer size={14} />
+                        <span>Print 80mm</span>
                       </button>
 
                       {bill.status === 'finalized' ? (
@@ -1252,6 +1282,26 @@ export function InventoryView({
                         </button>
                       ) : null}
                     </div>
+
+                    {expandedBillId === bill.id && bill.items.length > 0 ? (
+                      <ul className="space-y-1 border-t pt-2">
+                        {bill.items.map((it) => (
+                          <li key={it.id} className="bill-list-row text-xs">
+                            <span>
+                              <strong>
+                                {it.product_name}
+                                {it.variant ? ` (${it.variant})` : ''}
+                              </strong>{' '}
+                              · Qty {it.quantity}
+                              {it.returned_quantity > 0 ? ` (Returned ${it.returned_quantity})` : ''}
+                            </span>
+                            <span>
+                              GST {it.gst_percent}% · {formatInr(it.line_total)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
                   </li>
                 ))}
               </ul>
@@ -1259,93 +1309,140 @@ export function InventoryView({
           </div>
 
           {cancelBillTarget ? (
-            <div className="card space-y-3" role="dialog" aria-label="Cancel bill confirmation">
-              <h4 className="section-title text-sm">
-                Cancel Invoice {cancelBillTarget.invoice_number}
-              </h4>
-              <p className="muted-text text-xs">
-                Cancelling restores remaining sold stock to inventory and logs an audit entry.
-              </p>
-              <input
-                type="text"
-                className="input touch-input"
-                placeholder="Mandatory cancellation reason…"
-                value={cancelReason}
-                onChange={(e) => setCancelReason(e.target.value)}
-              />
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  className="btn btn-danger touch-btn"
-                  disabled={submitting}
-                  onClick={() => void handleConfirmCancelBill()}
-                >
-                  Confirm Cancel & Restore Stock
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary touch-btn"
-                  onClick={() => setCancelBillTarget(null)}
-                >
-                  Close
-                </button>
+            <div
+              className="barcode-modal-backdrop"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Cancel bill confirmation"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setCancelBillTarget(null);
+              }}
+            >
+              <div className="barcode-modal-sheet space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="section-title text-sm">
+                    Cancel Invoice {cancelBillTarget.invoice_number}
+                  </h4>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label="Close cancel dialog"
+                    onClick={() => setCancelBillTarget(null)}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+                <p className="muted-text text-xs">
+                  Cancelling restores remaining sold stock to inventory and logs an audit entry.
+                </p>
+                <input
+                  type="text"
+                  className="input touch-input"
+                  placeholder="Mandatory cancellation reason…"
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                />
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    className="btn btn-danger touch-btn flex-1"
+                    disabled={submitting}
+                    onClick={() => void handleConfirmCancelBill()}
+                  >
+                    Confirm Cancel & Restore Stock
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary touch-btn"
+                    onClick={() => setCancelBillTarget(null)}
+                  >
+                    Close
+                  </button>
+                </div>
               </div>
             </div>
           ) : null}
 
           {returnBill ? (
-            <form onSubmit={(e) => void handleSubmitReturn(e)} className="card space-y-3">
-              <h4 className="section-title text-sm">
-                Return Items from {returnBill.invoice_number}
-              </h4>
-              <ul className="space-y-2">
-                {returnBill.items.map((item) => {
-                  const remaining = item.quantity - item.returned_quantity;
-                  return (
-                    <li key={item.id} className="bill-list-row">
-                      <div className="min-w-0 flex-1">
-                        <div className="font-semibold text-sm">{item.product_name}</div>
-                        <div className="muted-text text-xs">
-                          Sold: {item.quantity} · Already returned: {item.returned_quantity} · Returnable: {remaining}
+            <div
+              className="barcode-modal-backdrop"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Return bill items"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setReturnBill(null);
+              }}
+            >
+              <form
+                onSubmit={(e) => void handleSubmitReturn(e)}
+                className="barcode-modal-sheet space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="section-title text-sm">
+                    Return Items from {returnBill.invoice_number}
+                  </h4>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label="Close return dialog"
+                    onClick={() => setReturnBill(null)}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+                <ul className="space-y-2 max-h-56 overflow-y-auto">
+                  {returnBill.items.map((item) => {
+                    const remaining = item.quantity - item.returned_quantity;
+                    return (
+                      <li key={item.id} className="bill-list-row">
+                        <div className="min-w-0 flex-1">
+                          <div className="font-semibold text-sm">{item.product_name}</div>
+                          <div className="muted-text text-xs">
+                            Sold: {item.quantity} · Already returned: {item.returned_quantity} · Returnable: {remaining}
+                          </div>
                         </div>
-                      </div>
-                      <input
-                        type="number"
-                        step="0.001"
-                        min="0"
-                        max={remaining}
-                        className="input w-24"
-                        aria-label={`Return qty for ${item.product_name}`}
-                        disabled={remaining <= 0}
-                        value={returnQtys[item.id] ?? ''}
-                        onChange={(e) =>
-                          setReturnQtys((p) => ({ ...p, [item.id]: e.target.value }))
-                        }
-                      />
-                    </li>
-                  );
-                })}
-              </ul>
-              <input
-                type="text"
-                className="input touch-input"
-                placeholder="Return reason (mandatory)…"
-                value={returnReason}
-                onChange={(e) => setReturnReason(e.target.value)}
-              />
-              <div className="flex gap-2">
-                <button type="submit" className="btn btn-primary touch-btn" disabled={submitting}>
-                  Process Return & Issue Credit Note
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary touch-btn"
-                  onClick={() => setReturnBill(null)}
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
+                        <input
+                          type="number"
+                          step="0.001"
+                          min="0"
+                          max={remaining}
+                          className="input w-24"
+                          aria-label={`Return qty for ${item.product_name}`}
+                          disabled={remaining <= 0}
+                          value={returnQtys[item.id] ?? ''}
+                          onChange={(e) =>
+                            setReturnQtys((p) => ({ ...p, [item.id]: e.target.value }))
+                          }
+                        />
+                      </li>
+                    );
+                  })}
+                </ul>
+                <input
+                  type="text"
+                  className="input touch-input"
+                  placeholder="Return reason (mandatory)…"
+                  value={returnReason}
+                  onChange={(e) => setReturnReason(e.target.value)}
+                />
+                <div className="flex gap-2">
+                  <button
+                    type="submit"
+                    className="btn btn-primary touch-btn flex-1"
+                    disabled={submitting}
+                  >
+                    Process Return & Issue Credit Note
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary touch-btn"
+                    onClick={() => setReturnBill(null)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            </div>
           ) : null}
 
           {creditNotes.length > 0 ? (

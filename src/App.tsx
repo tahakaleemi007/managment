@@ -102,6 +102,30 @@ export function App({ initialUser }: AppProps = {}) {
       .then((list) => {
         if (!active) return;
         setLowStockCount(list.filter(isProductLowStock).length);
+        // Keep queued bill items synced with latest stock/price changes from Inventory or Product edits
+        if (list.length > 0) {
+          const byId = new Map(list.map((p) => [p.id, p]));
+          setBillItems((prev) => {
+            if (prev.length === 0) return prev;
+            let changed = false;
+            const next = prev.map((item) => {
+              const fresh = byId.get(item.product.id);
+              if (!fresh) return item;
+              if (
+                fresh.stock_quantity !== item.product.stock_quantity ||
+                fresh.price !== item.product.price ||
+                fresh.gst_percent !== item.product.gst_percent ||
+                fresh.updated_at !== item.product.updated_at
+              ) {
+                changed = true;
+                return { ...item, product: fresh };
+              }
+              return item;
+            });
+            if (changed) saveBillList(next);
+            return changed ? next : prev;
+          });
+        }
       })
       .catch(() => {});
     return () => {
