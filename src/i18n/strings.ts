@@ -4,6 +4,8 @@ export const strings = {
   nav: {
     scanner: 'Scanner',
     products: 'Products',
+    inventory: 'Inventory',
+    reports: 'Reports',
     generator: 'Generator',
     history: 'History',
     settings: 'Settings',

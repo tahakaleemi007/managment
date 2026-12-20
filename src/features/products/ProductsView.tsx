@@ -14,6 +14,7 @@ import {
   deleteProduct,
   importProductsBatch,
   listProducts,
+  listProductsPage,
 } from '@/lib/productsApi';
 import {
   parseProductsCsv,
@@ -22,21 +23,27 @@ import {
   type CsvImportParseResult,
 } from '@/lib/productValidation';
 import { downloadBlob } from '@/lib/storage';
+import type { UserRole } from '@/types/inventory';
 import { PRODUCT_CATEGORIES, type BillListItem, type Product } from '@/types/product';
 
 interface ProductsViewProps {
   refreshSignal?: number;
   billItems: BillListItem[];
+  userRole?: UserRole;
+  actorName?: string;
   onAddToBill: (product: Product) => void;
   onProductUpdated?: (product: Product) => void;
   onProductDeleted?: (productId: string) => void;
 }
 
 type SortMode = 'recent' | 'name' | 'price-asc' | 'price-desc';
+const PAGE_SIZE = 25;
 
 export function ProductsView({
   refreshSignal = 0,
   billItems,
+  userRole = 'admin',
+  actorName = 'Owner',
   onAddToBill,
   onProductUpdated,
   onProductDeleted,
@@ -44,6 +51,8 @@ export function ProductsView({
   const csvInputRef = useRef<HTMLInputElement | null>(null);
 
   const [products, setProducts] = useState<Product[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -67,8 +76,15 @@ export function ProductsView({
     setLoading(true);
     setErrorMsg(null);
     try {
-      const list = await listProducts();
-      setProducts(list);
+      const res = await listProductsPage({
+        page,
+        pageSize: PAGE_SIZE,
+        search: query,
+        category: categoryFilter,
+        sortBy,
+      });
+      setProducts(res.items);
+      setTotalCount(res.total);
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Failed to load products from database.',
@@ -76,14 +92,21 @@ export function ProductsView({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [categoryFilter, page, query, sortBy]);
 
   useEffect(() => {
     let active = true;
-    listProducts()
-      .then((list) => {
+    listProductsPage({
+      page,
+      pageSize: PAGE_SIZE,
+      search: query,
+      category: categoryFilter,
+      sortBy,
+    })
+      .then((res) => {
         if (!active) return;
-        setProducts(list);
+        setProducts(res.items);
+        setTotalCount(res.total);
         setErrorMsg(null);
       })
       .catch((err) => {
@@ -98,7 +121,7 @@ export function ProductsView({
     return () => {
       active = false;
     };
-  }, [refreshSignal]);
+  }, [categoryFilter, page, query, refreshSignal, sortBy]);
 
   const categoryOptions = useMemo(() => {
     const set = new Set<string>(PRODUCT_CATEGORIES);
@@ -108,34 +131,16 @@ export function ProductsView({
     return [...set];
   }, [products]);
 
-  const filteredProducts = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const list = products.filter((p) => {
-      if (categoryFilter !== 'all' && (p.category ?? '') !== categoryFilter) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        p.name.toLowerCase().includes(q) ||
-        p.barcode.toLowerCase().includes(q) ||
-        (p.brand?.toLowerCase().includes(q) ?? false) ||
-        (p.sku?.toLowerCase().includes(q) ?? false)
-      );
-    });
+  const filteredProducts = products;
+  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
 
-    if (sortBy === 'name') {
-      return [...list].sort((a, b) => a.name.localeCompare(b.name));
-    }
-    if (sortBy === 'price-asc') {
-      return [...list].sort((a, b) => a.price - b.price);
-    }
-    if (sortBy === 'price-desc') {
-      return [...list].sort((a, b) => b.price - a.price);
-    }
-    return [...list].sort(
-      (a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime(),
-    );
-  }, [categoryFilter, products, query, sortBy]);
+  const parentOptions = useMemo(
+    () =>
+      products
+        .filter((p) => !p.parent_product_id)
+        .map((p) => ({ id: p.id, name: p.name })),
+    [products],
+  );
 
   const handleSaved = (saved: Product, mode: 'create' | 'update') => {
     setProducts((prev) => {
@@ -167,13 +172,15 @@ export function ProductsView({
     }
   };
 
-  const handleExportCsv = () => {
-    const csv = productsToCsv(filteredProducts);
+  const handleExportCsv = async () => {
+    const all = await listProducts().catch(() => filteredProducts);
+    const csv = productsToCsv(all.length > 0 ? all : filteredProducts);
     downloadBlob('products-inventory.csv', new Blob([csv], { type: 'text/csv;charset=utf-8' }));
   };
 
-  const handleExportExcel = () => {
-    const xml = productsToExcelXml(filteredProducts);
+  const handleExportExcel = async () => {
+    const all = await listProducts().catch(() => filteredProducts);
+    const xml = productsToExcelXml(all.length > 0 ? all : filteredProducts);
     downloadBlob(
       'products-inventory.xls',
       new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8' }),
@@ -223,7 +230,7 @@ export function ProductsView({
       <div className="card space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="section-title">Products Inventory ({products.length})</h2>
+            <h2 className="section-title">Products Inventory ({totalCount})</h2>
             <p className="muted-text text-xs">
               Synced with database. Search by name or barcode, filter by category, or bulk CSV import/export.
             </p>
@@ -264,7 +271,10 @@ export function ProductsView({
               aria-label="Search products by name or barcode"
               placeholder="Search by name, barcode, brand, or SKU…"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setPage(1);
+                setQuery(e.target.value);
+              }}
             />
           </div>
 
@@ -272,7 +282,10 @@ export function ProductsView({
             className="input touch-input sm:col-span-3"
             aria-label="Filter by category"
             value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
+            onChange={(e) => {
+              setPage(1);
+              setCategoryFilter(e.target.value);
+            }}
           >
             <option value="all">All categories</option>
             {categoryOptions.map((cat) => (
@@ -286,7 +299,10 @@ export function ProductsView({
             className="input touch-input sm:col-span-3"
             aria-label="Sort products"
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as SortMode)}
+            onChange={(e) => {
+              setPage(1);
+              setSortBy(e.target.value as SortMode);
+            }}
           >
             <option value="recent">Sort: Recent first</option>
             <option value="name">Sort: Name (A–Z)</option>
@@ -300,7 +316,7 @@ export function ProductsView({
             type="button"
             className="btn btn-secondary btn-sm touch-btn"
             disabled={filteredProducts.length === 0}
-            onClick={handleExportCsv}
+            onClick={() => void handleExportCsv()}
           >
             <FileSpreadsheet size={14} aria-hidden="true" />
             <span>Export CSV</span>
@@ -310,7 +326,7 @@ export function ProductsView({
             type="button"
             className="btn btn-secondary btn-sm touch-btn"
             disabled={filteredProducts.length === 0}
-            onClick={handleExportExcel}
+            onClick={() => void handleExportExcel()}
           >
             <FileSpreadsheet size={14} aria-hidden="true" />
             <span>Export Excel (.xls)</span>
@@ -420,6 +436,8 @@ export function ProductsView({
           key={formMode.kind === 'edit' ? formMode.product.id : 'create'}
           existingProduct={formMode.kind === 'edit' ? formMode.product : null}
           barcodeLocked={false}
+          parentOptions={parentOptions}
+          actor={{ name: actorName, role: userRole }}
           onSaved={handleSaved}
           onOpenExisting={(existing) => setFormMode({ kind: 'edit', product: existing })}
           onCancel={() => setFormMode({ kind: 'closed' })}
@@ -435,29 +453,57 @@ export function ProductsView({
         <div className="card space-y-3 py-10 text-center">
           <Package size={30} className="mx-auto opacity-60" aria-hidden="true" />
           <p className="muted-text text-sm">
-            {products.length === 0
+            {totalCount === 0 && !query && categoryFilter === 'all'
               ? 'No products registered yet. Scan a barcode or click "Add product" to register your first item.'
               : 'No products match your search or category filter.'}
           </p>
         </div>
       ) : (
-        <ul className="space-y-3">
-          {filteredProducts.map((product) => (
-            <li key={product.id}>
-              <ProductCard
-                product={product}
-                billQuantity={getBillQty(product.id)}
-                onAddToBill={(p) => {
-                  onAddToBill(p);
-                  setNotice(`Added "${p.name}" to bill/list.`);
-                }}
-                onEdit={(p) => setFormMode({ kind: 'edit', product: p })}
-                onDelete={handleDelete}
-                deleting={deletingId === product.id}
-              />
-            </li>
-          ))}
-        </ul>
+        <div className="space-y-3">
+          <ul className="space-y-3">
+            {filteredProducts.map((product) => (
+              <li key={product.id}>
+                <ProductCard
+                  product={product}
+                  billQuantity={getBillQty(product.id)}
+                  onAddToBill={(p) => {
+                    onAddToBill(p);
+                    setNotice(`Added "${p.name}" to bill/list.`);
+                  }}
+                  onEdit={(p) => setFormMode({ kind: 'edit', product: p })}
+                  onDelete={userRole === 'admin' ? handleDelete : undefined}
+                  deleting={deletingId === product.id}
+                />
+              </li>
+            ))}
+          </ul>
+
+          {totalPages > 1 ? (
+            <div className="card flex items-center justify-between gap-2">
+              <span className="muted-text text-xs">
+                Page {page} of {totalPages} ({totalCount} items)
+              </span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm touch-btn"
+                  disabled={page <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm touch-btn"
+                  disabled={page >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </div>
       )}
     </div>
   );

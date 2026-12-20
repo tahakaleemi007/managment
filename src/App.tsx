@@ -1,11 +1,30 @@
-import { Camera, Download, History, Moon, Package, QrCode, Settings as SettingsIcon, Sun } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  BarChart3,
+  Boxes,
+  Camera,
+  Download,
+  History,
+  LogOut,
+  Moon,
+  Package,
+  QrCode,
+  Settings as SettingsIcon,
+  Sun,
+} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AuthGate } from '@/components/AuthGate';
 import { GeneratorView } from '@/features/generator/GeneratorView';
 import { HistoryView } from '@/features/history/HistoryView';
+import { InventoryView } from '@/features/inventory/InventoryView';
 import { ProductsView } from '@/features/products/ProductsView';
+import { ReportsView } from '@/features/reports/ReportsView';
 import { ScannerView } from '@/features/scanner/ScannerView';
 import { SettingsView } from '@/features/settings/SettingsView';
 import { strings } from '@/i18n/strings';
+import { clearSessionUser, loadSessionUser } from '@/lib/authApi';
+import { isProductLowStock } from '@/lib/inventoryApi';
+import { listProducts } from '@/lib/productsApi';
 import {
   loadBillList,
   loadGeneratedHistory,
@@ -22,6 +41,7 @@ import type {
   GeneratedHistoryItem,
   ScanHistoryItem,
 } from '@/types/barcode';
+import type { ShopUser } from '@/types/inventory';
 import type { BillListItem, Product } from '@/types/product';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -29,21 +49,36 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
-const NAV_ITEMS: Array<{ id: AppTab; label: string; icon: typeof Camera }> = [
+const NAV_ITEMS: Array<{
+  id: AppTab;
+  label: string;
+  icon: typeof Camera;
+  adminOnly?: boolean;
+}> = [
   { id: 'scanner', label: strings.nav.scanner, icon: Camera },
   { id: 'products', label: strings.nav.products, icon: Package },
+  { id: 'inventory', label: strings.nav.inventory, icon: Boxes },
+  { id: 'reports', label: strings.nav.reports, icon: BarChart3, adminOnly: true },
   { id: 'generator', label: strings.nav.generator, icon: QrCode },
   { id: 'history', label: strings.nav.history, icon: History },
-  { id: 'settings', label: strings.nav.settings, icon: SettingsIcon },
+  { id: 'settings', label: strings.nav.settings, icon: SettingsIcon, adminOnly: true },
 ];
 
-export function App() {
+interface AppProps {
+  initialUser?: ShopUser | null;
+}
+
+export function App({ initialUser }: AppProps = {}) {
+  const [currentUser, setCurrentUser] = useState<ShopUser | null>(() =>
+    initialUser !== undefined ? initialUser : loadSessionUser(),
+  );
   const [activeTab, setActiveTab] = useState<AppTab>('scanner');
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
   const [scans, setScans] = useState<ScanHistoryItem[]>(() => loadScanHistory());
   const [generated, setGenerated] = useState<GeneratedHistoryItem[]>(() => loadGeneratedHistory());
   const [billItems, setBillItems] = useState<BillListItem[]>(() => loadBillList());
   const [productsRefreshSignal, setProductsRefreshSignal] = useState(0);
+  const [lowStockCount, setLowStockCount] = useState(0);
   const [regenerateSeed, setRegenerateSeed] = useState<GeneratedHistoryItem | null>(null);
   const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
 
@@ -59,6 +94,32 @@ export function App() {
     window.addEventListener('beforeinstallprompt', handler);
     return () => window.removeEventListener('beforeinstallprompt', handler);
   }, []);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    let active = true;
+    listProducts()
+      .then((list) => {
+        if (!active) return;
+        setLowStockCount(list.filter(isProductLowStock).length);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [currentUser, productsRefreshSignal]);
+
+  const visibleNavItems = useMemo(() => {
+    const isAdmin = currentUser?.role === 'admin';
+    return NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
+  }, [currentUser?.role]);
+
+  const safeActiveTab: AppTab = useMemo(() => {
+    if (visibleNavItems.some((item) => item.id === activeTab)) {
+      return activeTab;
+    }
+    return 'scanner';
+  }, [activeTab, visibleNavItems]);
 
   const updateSettings = useCallback((next: AppSettings) => {
     setSettings(next);
@@ -157,6 +218,12 @@ export function App() {
     });
   }, []);
 
+  const handleSignOut = () => {
+    clearSessionUser();
+    setCurrentUser(null);
+    setActiveTab('scanner');
+  };
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -169,25 +236,53 @@ export function App() {
             </div>
           </div>
 
-          <nav className="desktop-nav" aria-label="Primary navigation">
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-current={activeTab === item.id ? 'page' : undefined}
-                  className={activeTab === item.id ? 'nav-btn active' : 'nav-btn'}
-                  onClick={() => setActiveTab(item.id)}
-                >
-                  <Icon size={16} aria-hidden="true" />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
+          {currentUser ? (
+            <nav className="desktop-nav" aria-label="Primary navigation">
+              {visibleNavItems.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-current={safeActiveTab === item.id ? 'page' : undefined}
+                    className={safeActiveTab === item.id ? 'nav-btn active' : 'nav-btn'}
+                    onClick={() => setActiveTab(item.id)}
+                  >
+                    <Icon size={16} aria-hidden="true" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          ) : null}
 
           <div className="flex items-center gap-2">
+            {currentUser && lowStockCount > 0 ? (
+              <button
+                type="button"
+                className="badge badge-error cursor-pointer"
+                onClick={() => setActiveTab('inventory')}
+                title="Items low on stock"
+              >
+                <AlertTriangle size={12} className="mr-1" aria-hidden="true" />
+                <span>{lowStockCount} low</span>
+              </button>
+            ) : null}
+
+            {currentUser ? (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handleSignOut}
+                title="Switch user / sign out"
+              >
+                <span className="hidden sm:inline">
+                  {currentUser.display_name} ({currentUser.role})
+                </span>
+                <LogOut size={14} aria-hidden="true" />
+              </button>
+            ) : null}
+
             {installEvent ? (
               <button
                 type="button"
@@ -217,119 +312,146 @@ export function App() {
       </header>
 
       <main className="main-content">
-        {activeTab === 'scanner' ? (
-          <ScannerView
-            defaultCamera={settings.defaultCamera}
-            soundEnabled={settings.soundEnabled}
-            vibrationEnabled={settings.vibrationEnabled}
-            billItems={billItems}
-            onToggleSound={() =>
-              updateSettings({ ...settings, soundEnabled: !settings.soundEnabled })
-            }
-            onScanRecorded={handleScanRecorded}
-            onAddToBill={handleAddToBill}
-            onUpdateBillQty={handleUpdateBillQty}
-            onClearBill={handleClearBill}
-            onProductChanged={() => setProductsRefreshSignal((n) => n + 1)}
-          />
-        ) : null}
+        {!currentUser ? (
+          <AuthGate onAuthenticated={(user) => setCurrentUser(user)} />
+        ) : (
+          <>
+            {safeActiveTab === 'scanner' ? (
+              <ScannerView
+                defaultCamera={settings.defaultCamera}
+                soundEnabled={settings.soundEnabled}
+                vibrationEnabled={settings.vibrationEnabled}
+                billItems={billItems}
+                actorName={currentUser.display_name}
+                actorRole={currentUser.role}
+                onToggleSound={() =>
+                  updateSettings({ ...settings, soundEnabled: !settings.soundEnabled })
+                }
+                onScanRecorded={handleScanRecorded}
+                onAddToBill={handleAddToBill}
+                onUpdateBillQty={handleUpdateBillQty}
+                onClearBill={handleClearBill}
+                onProductChanged={() => setProductsRefreshSignal((n) => n + 1)}
+              />
+            ) : null}
 
-        {activeTab === 'products' ? (
-          <ProductsView
-            refreshSignal={productsRefreshSignal}
-            billItems={billItems}
-            onAddToBill={handleAddToBill}
-            onProductUpdated={handleBillProductUpdated}
-            onProductDeleted={handleBillProductDeleted}
-          />
-        ) : null}
+            {safeActiveTab === 'products' ? (
+              <ProductsView
+                refreshSignal={productsRefreshSignal}
+                billItems={billItems}
+                userRole={currentUser.role}
+                actorName={currentUser.display_name}
+                onAddToBill={handleAddToBill}
+                onProductUpdated={handleBillProductUpdated}
+                onProductDeleted={handleBillProductDeleted}
+              />
+            ) : null}
 
-        {activeTab === 'generator' ? (
-          <GeneratorView
-            key={regenerateSeed?.id ?? 'default'}
-            defaultExportFormat={settings.defaultExportFormat}
-            regenerateSeed={regenerateSeed}
-            onSaveGenerated={handleSaveGenerated}
-          />
-        ) : null}
+            {safeActiveTab === 'inventory' ? (
+              <InventoryView
+                userRole={currentUser.role}
+                actorName={currentUser.display_name}
+                soundEnabled={settings.soundEnabled}
+                vibrationEnabled={settings.vibrationEnabled}
+                onInventoryChanged={() => setProductsRefreshSignal((n) => n + 1)}
+              />
+            ) : null}
 
-        {activeTab === 'history' ? (
-          <HistoryView
-            scans={scans}
-            generated={generated}
-            onTogglePinScan={(id) =>
-              setScans((prev) => {
-                const next = prev.map((x) => (x.id === id ? { ...x, pinned: !x.pinned } : x));
-                saveScanHistory(next);
-                return next;
-              })
-            }
-            onDeleteScan={(id) =>
-              setScans((prev) => {
-                const next = prev.filter((x) => x.id !== id);
-                saveScanHistory(next);
-                return next;
-              })
-            }
-            onClearScans={() => {
-              setScans([]);
-              saveScanHistory([]);
-            }}
-            onTogglePinGenerated={(id) =>
-              setGenerated((prev) => {
-                const next = prev.map((x) => (x.id === id ? { ...x, pinned: !x.pinned } : x));
-                saveGeneratedHistory(next);
-                return next;
-              })
-            }
-            onDeleteGenerated={(id) =>
-              setGenerated((prev) => {
-                const next = prev.filter((x) => x.id !== id);
-                saveGeneratedHistory(next);
-                return next;
-              })
-            }
-            onClearGenerated={() => {
-              setGenerated([]);
-              saveGeneratedHistory([]);
-            }}
-            onImportHistory={handleImportHistory}
-            onRegenerate={(item) => {
-              setRegenerateSeed({ ...item });
-              setActiveTab('generator');
-            }}
-          />
-        ) : null}
+            {safeActiveTab === 'reports' && currentUser.role === 'admin' ? (
+              <ReportsView onOpenLowStock={() => setActiveTab('inventory')} />
+            ) : null}
 
-        {activeTab === 'settings' ? (
-          <SettingsView
-            settings={settings}
-            onUpdate={updateSettings}
-            canInstallPwa={Boolean(installEvent)}
-            onInstallPwa={() => void handleInstallPwa()}
-            scanCount={scans.length}
-            generatedCount={generated.length}
-          />
-        ) : null}
+            {safeActiveTab === 'generator' ? (
+              <GeneratorView
+                key={regenerateSeed?.id ?? 'default'}
+                defaultExportFormat={settings.defaultExportFormat}
+                regenerateSeed={regenerateSeed}
+                onSaveGenerated={handleSaveGenerated}
+              />
+            ) : null}
+
+            {safeActiveTab === 'history' ? (
+              <HistoryView
+                scans={scans}
+                generated={generated}
+                onTogglePinScan={(id) =>
+                  setScans((prev) => {
+                    const next = prev.map((x) => (x.id === id ? { ...x, pinned: !x.pinned } : x));
+                    saveScanHistory(next);
+                    return next;
+                  })
+                }
+                onDeleteScan={(id) =>
+                  setScans((prev) => {
+                    const next = prev.filter((x) => x.id !== id);
+                    saveScanHistory(next);
+                    return next;
+                  })
+                }
+                onClearScans={() => {
+                  setScans([]);
+                  saveScanHistory([]);
+                }}
+                onTogglePinGenerated={(id) =>
+                  setGenerated((prev) => {
+                    const next = prev.map((x) => (x.id === id ? { ...x, pinned: !x.pinned } : x));
+                    saveGeneratedHistory(next);
+                    return next;
+                  })
+                }
+                onDeleteGenerated={(id) =>
+                  setGenerated((prev) => {
+                    const next = prev.filter((x) => x.id !== id);
+                    saveGeneratedHistory(next);
+                    return next;
+                  })
+                }
+                onClearGenerated={() => {
+                  setGenerated([]);
+                  saveGeneratedHistory([]);
+                }}
+                onImportHistory={handleImportHistory}
+                onRegenerate={(item) => {
+                  setRegenerateSeed({ ...item });
+                  setActiveTab('generator');
+                }}
+              />
+            ) : null}
+
+            {safeActiveTab === 'settings' && currentUser.role === 'admin' ? (
+              <SettingsView
+                settings={settings}
+                onUpdate={updateSettings}
+                canInstallPwa={Boolean(installEvent)}
+                onInstallPwa={() => void handleInstallPwa()}
+                scanCount={scans.length}
+                generatedCount={generated.length}
+                currentUser={currentUser}
+              />
+            ) : null}
+          </>
+        )}
       </main>
 
-      <nav className="mobile-nav" aria-label="Mobile navigation">
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              aria-current={activeTab === item.id ? 'page' : undefined}
-              className={activeTab === item.id ? 'mobile-nav-btn active' : 'mobile-nav-btn'}
-              onClick={() => setActiveTab(item.id)}
-            >
-              <Icon size={18} aria-hidden="true" />
-              <span>{item.label}</span>
-            </button>
-          );
-        })}
-      </nav>
+      {currentUser ? (
+        <nav className="mobile-nav" aria-label="Mobile navigation">
+          {visibleNavItems.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-current={safeActiveTab === item.id ? 'page' : undefined}
+                className={safeActiveTab === item.id ? 'mobile-nav-btn active' : 'mobile-nav-btn'}
+                onClick={() => setActiveTab(item.id)}
+              >
+                <Icon size={18} aria-hidden="true" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      ) : null}
     </div>
   );
 }

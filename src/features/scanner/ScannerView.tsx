@@ -6,21 +6,17 @@ import {
   Eye,
   EyeOff,
   Loader2,
-  Minus,
   PackagePlus,
-  Plus,
   RefreshCw,
   Share2,
-  ShoppingBag,
-  Trash2,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BarcodeScanner, type BarcodeScannerHandle } from '@/components/BarcodeScanner';
+import { BillCheckoutPanel } from '@/components/BillCheckoutPanel';
 import { ProductCard } from '@/components/ProductCard';
 import { ProductForm } from '@/components/ProductForm';
 import { strings } from '@/i18n/strings';
 import { playScanBeep, triggerScanVibration } from '@/lib/feedback';
-import { calculateBillSummary, formatInr } from '@/lib/gst';
 import { getProductByBarcode, lookupOpenFoodFacts } from '@/lib/productsApi';
 import { sanitizeBarcode } from '@/lib/productValidation';
 import { parseScannedPayload } from '@/lib/smartParser';
@@ -68,6 +64,8 @@ interface ScannerViewProps {
   onUpdateBillQty: (productId: string, delta: number) => void;
   onClearBill: () => void;
   onProductChanged?: () => void;
+  actorName?: string;
+  actorRole?: 'admin' | 'staff';
 }
 
 export function ScannerView({
@@ -81,6 +79,8 @@ export function ScannerView({
   onUpdateBillQty,
   onClearBill,
   onProductChanged,
+  actorName = 'Owner',
+  actorRole = 'admin',
 }: ScannerViewProps) {
   const scannerRef = useRef<BarcodeScannerHandle | null>(null);
   const lookupAbortRef = useRef<AbortController | null>(null);
@@ -269,8 +269,6 @@ export function ScannerView({
     }
   };
 
-  const billSummary = useMemo(() => calculateBillSummary(billItems), [billItems]);
-
   const getBillQty = (productId: string) =>
     billItems.find((item) => item.product.id === productId)?.quantity ?? 0;
 
@@ -345,6 +343,7 @@ export function ScannerView({
               key={`edit-${flow.product.id}`}
               existingProduct={flow.product}
               barcodeLocked={false}
+              actor={{ name: actorName, role: actorRole }}
               onSaved={(saved) => handleProductSaved(saved, 'update')}
               onOpenExisting={(existing) =>
                 setFlow({ kind: 'found', scan: flow.scan ?? {
@@ -542,76 +541,20 @@ export function ScannerView({
             );
           })() : null}
 
-          {/* Quick Bill / Scan List */}
-          {billItems.length > 0 ? (
-            <div className="card space-y-3" aria-label="Current bill list">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <ShoppingBag size={16} aria-hidden="true" />
-                  <h3 className="section-title text-sm">
-                    Bill / List ({billSummary.itemCount} items)
-                  </h3>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={onClearBill}
-                >
-                  <Trash2 size={13} aria-hidden="true" />
-                  <span>Clear</span>
-                </button>
-              </div>
-
-              <ul className="space-y-2 max-h-56 overflow-y-auto">
-                {billItems.map(({ product, quantity }) => (
-                  <li key={product.id} className="bill-list-row">
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate font-semibold text-sm">{product.name}</div>
-                      <div className="muted-text text-xs font-mono">{product.barcode}</div>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        aria-label={`Decrease quantity of ${product.name}`}
-                        onClick={() => onUpdateBillQty(product.id, -1)}
-                      >
-                        <Minus size={14} />
-                      </button>
-                      <span className="w-7 text-center font-semibold text-sm">{quantity}</span>
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        aria-label={`Increase quantity of ${product.name}`}
-                        onClick={() => onUpdateBillQty(product.id, 1)}
-                      >
-                        <Plus size={14} />
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-
-              <div className="gst-mini-grid">
-                <div>
-                  <span className="muted-text text-xs">Taxable</span>
-                  <div className="font-semibold text-sm">
-                    {formatInr(billSummary.taxableTotal)}
-                  </div>
-                </div>
-                <div>
-                  <span className="muted-text text-xs">GST</span>
-                  <div className="font-semibold text-sm">{formatInr(billSummary.gstTotal)}</div>
-                </div>
-                <div>
-                  <span className="muted-text text-xs">Grand Total</span>
-                  <div className="font-semibold text-sm">
-                    {formatInr(billSummary.grandTotal)}
-                  </div>
-                </div>
-              </div>
-            </div>
-          ) : null}
+          {/* Bill Checkout & POS */}
+          <BillCheckoutPanel
+            billItems={billItems}
+            actorName={actorName}
+            actorRole={actorRole}
+            onUpdateQty={onUpdateBillQty}
+            onClearBill={onClearBill}
+            onBillFinalized={(invoiceNo) => {
+              onProductChanged?.();
+              showToast(`Bill ${invoiceNo} finalized & stock updated`);
+              if (soundEnabled) playScanBeep();
+              if (vibrationEnabled) triggerScanVibration(80);
+            }}
+          />
 
           {sessionScans.length > 0 ? (
             <div className="card space-y-3">

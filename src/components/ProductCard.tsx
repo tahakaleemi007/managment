@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { calculateGstBreakdown, formatInr } from '@/lib/gst';
+import { isProductLowStock } from '@/lib/inventoryApi';
 import type { Product } from '@/types/product';
 
 interface ProductCardProps {
@@ -74,6 +75,11 @@ export function ProductCard({
             {product.category ? <span className="badge">{product.category}</span> : null}
             {product.brand ? <span className="badge">{product.brand}</span> : null}
             {product.variant ? <span className="badge">{product.variant}</span> : null}
+            {isProductLowStock(product) ? (
+              <span className="badge badge-error">
+                Low stock ({product.stock_quantity} {product.unit ?? 'pcs'})
+              </span>
+            ) : null}
           </div>
         </div>
       </div>

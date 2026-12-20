@@ -1,6 +1,11 @@
-import { Download, Moon, Sun, Volume2, Smartphone, Camera } from 'lucide-react';
+import { Camera, Database, Download, Moon, Shield, Smartphone, Sun, UserPlus, Volume2 } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { strings } from '@/i18n/strings';
+import { adminCreateShopUser, listShopAccounts } from '@/lib/authApi';
+import { exportAllShopData } from '@/lib/inventoryApi';
+import { downloadBlob } from '@/lib/storage';
 import type { AppSettings, CameraFacing, ExportFormat } from '@/types/barcode';
+import type { ShopUser, UserRole } from '@/types/inventory';
 
 interface SettingsViewProps {
   settings: AppSettings;
@@ -9,6 +14,7 @@ interface SettingsViewProps {
   onInstallPwa: () => void;
   scanCount: number;
   generatedCount: number;
+  currentUser?: ShopUser | null;
 }
 
 export function SettingsView({
@@ -18,7 +24,76 @@ export function SettingsView({
   onInstallPwa,
   scanCount,
   generatedCount,
+  currentUser,
 }: SettingsViewProps) {
+  const [accounts, setAccounts] = useState<ShopUser[]>([]);
+  const [adminPin, setAdminPin] = useState('');
+  const [newUsername, setNewUsername] = useState('');
+  const [newDisplayName, setNewDisplayName] = useState('');
+  const [newPin, setNewPin] = useState('');
+  const [newRole, setNewRole] = useState<UserRole>('staff');
+  const [userMsg, setUserMsg] = useState<string | null>(null);
+  const [userErr, setUserErr] = useState<string | null>(null);
+  const [savingUser, setSavingUser] = useState(false);
+  const [backingUp, setBackingUp] = useState(false);
+
+  useEffect(() => {
+    if (currentUser?.role !== 'admin') return;
+    let active = true;
+    listShopAccounts()
+      .then((list) => {
+        if (active) setAccounts(list);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.role]);
+
+  const handleCreateUser = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!currentUser || currentUser.role !== 'admin') return;
+    setUserErr(null);
+    setUserMsg(null);
+    setSavingUser(true);
+    try {
+      const created = await adminCreateShopUser({
+        adminUsername: currentUser.username,
+        adminPasscode: adminPin,
+        newUsername,
+        newDisplayName,
+        newPasscode: newPin,
+        newRole,
+      });
+      setAccounts((prev) => [...prev, created]);
+      setNewUsername('');
+      setNewDisplayName('');
+      setNewPin('');
+      setAdminPin('');
+      setUserMsg(`Created ${created.role} account "${created.display_name}".`);
+    } catch (err) {
+      setUserErr(err instanceof Error ? err.message : 'Could not create user.');
+    } finally {
+      setSavingUser(false);
+    }
+  };
+
+  const handleBackup = async () => {
+    setBackingUp(true);
+    setUserErr(null);
+    try {
+      const json = await exportAllShopData();
+      downloadBlob(
+        `shop-backup-${new Date().toISOString().slice(0, 10)}.json`,
+        new Blob([json], { type: 'application/json;charset=utf-8' }),
+      );
+      setUserMsg('Exported complete database backup.');
+    } catch (err) {
+      setUserErr(err instanceof Error ? err.message : 'Backup export failed.');
+    } finally {
+      setBackingUp(false);
+    }
+  };
   return (
     <div className="mx-auto max-w-2xl space-y-4">
       <div className="card space-y-5">
@@ -122,6 +197,121 @@ export function SettingsView({
           </label>
         </div>
       </div>
+
+      {currentUser?.role === 'admin' ? (
+        <>
+          <div className="card space-y-4">
+            <div className="flex items-center gap-2">
+              <Shield size={17} className="text-accent" aria-hidden="true" />
+              <div>
+                <h3 className="section-title text-sm">Shop Accounts (Admin & Staff)</h3>
+                <p className="muted-text text-xs">
+                  Staff can scan and bill only; Admin has full access to reports, stock adjustments, and settings.
+                </p>
+              </div>
+            </div>
+
+            {accounts.length > 0 ? (
+              <ul className="space-y-1.5">
+                {accounts.map((acc) => (
+                  <li key={acc.id} className="bill-list-row text-xs">
+                    <span>
+                      <strong>{acc.display_name}</strong> (@{acc.username})
+                    </span>
+                    <span className={`badge ${acc.role === 'admin' ? 'badge-accent' : ''}`}>
+                      {acc.role.toUpperCase()}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+
+            <form onSubmit={(e) => void handleCreateUser(e)} className="space-y-3 border-t pt-3">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <input
+                  type="text"
+                  className="input touch-input"
+                  required
+                  minLength={2}
+                  placeholder="New display name"
+                  value={newDisplayName}
+                  onChange={(e) => setNewDisplayName(e.target.value)}
+                />
+                <input
+                  type="text"
+                  className="input touch-input"
+                  required
+                  minLength={2}
+                  placeholder="New username (e.g. staff1)"
+                  value={newUsername}
+                  onChange={(e) => setNewUsername(e.target.value)}
+                />
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  className="input touch-input"
+                  required
+                  minLength={4}
+                  placeholder="New PIN (min 4 chars)"
+                  value={newPin}
+                  onChange={(e) => setNewPin(e.target.value)}
+                />
+                <select
+                  className="input touch-input"
+                  aria-label="New user role"
+                  value={newRole}
+                  onChange={(e) => setNewRole(e.target.value as UserRole)}
+                >
+                  <option value="staff">Staff (Scan & Bill only)</option>
+                  <option value="admin">Admin (Full access)</option>
+                </select>
+              </div>
+
+              <input
+                type="password"
+                inputMode="numeric"
+                className="input touch-input"
+                required
+                placeholder="Confirm with your Admin PIN"
+                value={adminPin}
+                onChange={(e) => setAdminPin(e.target.value)}
+              />
+
+              {userMsg ? (
+                <div role="status" className="alert alert-info text-xs">
+                  {userMsg}
+                </div>
+              ) : null}
+              {userErr ? (
+                <div role="alert" className="alert alert-error text-xs">
+                  {userErr}
+                </div>
+              ) : null}
+
+              <button type="submit" className="btn btn-primary touch-btn" disabled={savingUser}>
+                <UserPlus size={15} aria-hidden="true" />
+                <span>{savingUser ? 'Creating…' : 'Add Staff / Admin Account'}</span>
+              </button>
+            </form>
+          </div>
+
+          <div className="card space-y-3">
+            <h3 className="section-title text-sm">Database Backup</h3>
+            <p className="muted-text text-xs">
+              Download a full JSON snapshot of products, bills, credit notes, stock ledger, and audit logs.
+            </p>
+            <button
+              type="button"
+              className="btn btn-secondary touch-btn"
+              disabled={backingUp}
+              onClick={() => void handleBackup()}
+            >
+              <Database size={15} aria-hidden="true" />
+              <span>{backingUp ? 'Exporting backup…' : 'Export all data (JSON)'}</span>
+            </button>
+          </div>
+        </>
+      ) : null}
 
       <div className="card space-y-3">
         <h3 className="section-title text-sm">{strings.settings.pwaStatusLabel}</h3>

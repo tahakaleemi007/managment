@@ -62,6 +62,10 @@ interface ProductFormProps {
   onOpenExisting?: (product: Product) => void;
   /** Called when user cancels */
   onCancel?: () => void;
+  /** Optional parent product options for grouping variants */
+  parentOptions?: Array<{ id: string; name: string }>;
+  /** Optional actor context for price edit audit logs */
+  actor?: { name: string; role: 'admin' | 'staff' };
 }
 
 /**
@@ -78,6 +82,8 @@ export function ProductForm({
   onSaved,
   onOpenExisting,
   onCancel,
+  parentOptions = [],
+  actor,
 }: ProductFormProps) {
   const isEditing = Boolean(existingProduct);
   const nameInputId = useId();
@@ -312,7 +318,7 @@ export function ProductForm({
     setSaving(true);
     try {
       if (existingProduct) {
-        const updated = await updateProduct(existingProduct.id, check.payload);
+        const updated = await updateProduct(existingProduct.id, check.payload, actor);
         onSaved(updated, 'update');
       } else {
         const created = await createProduct(check.payload);
@@ -734,6 +740,40 @@ export function ProductForm({
                 ))}
               </select>
             </label>
+
+            <label className="field-group">
+              <span>Low-stock alert threshold</span>
+              <input
+                type="number"
+                inputMode="decimal"
+                step="1"
+                min="0"
+                className="input touch-input"
+                placeholder="5"
+                value={effectiveDraft.lowStockThreshold ?? '5'}
+                onChange={(e) => updateField('lowStockThreshold', e.target.value)}
+              />
+            </label>
+
+            {parentOptions.length > 0 ? (
+              <label className="field-group">
+                <span>Parent product (group variant)</span>
+                <select
+                  className="input touch-input"
+                  value={effectiveDraft.parentProductId ?? ''}
+                  onChange={(e) => updateField('parentProductId', e.target.value)}
+                >
+                  <option value="">Standalone product</option>
+                  {parentOptions
+                    .filter((opt) => opt.id !== existingProduct?.id)
+                    .map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            ) : null}
           </div>
 
           <label className="field-group">
