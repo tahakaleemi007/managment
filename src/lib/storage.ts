@@ -3,10 +3,12 @@ import type {
   GeneratedHistoryItem,
   ScanHistoryItem,
 } from '@/types/barcode';
+import type { BillListItem } from '@/types/product';
 
 const SCANS_KEY = 'barcode-studio:scans';
 const GENERATED_KEY = 'barcode-studio:generated';
 const SETTINGS_KEY = 'barcode-studio:settings';
+const BILL_LIST_KEY = 'barcode-studio:bill-list';
 
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'light',
@@ -159,6 +161,15 @@ export function parseImportedHistoryJson(rawJson: string): {
     : [];
 
   return { scans, generated };
+}
+
+export function loadBillList(): BillListItem[] {
+  const list = safeGetJson<unknown>(BILL_LIST_KEY, []);
+  return Array.isArray(list) ? (list as BillListItem[]) : [];
+}
+
+export function saveBillList(items: BillListItem[]): void {
+  safeSetJson(BILL_LIST_KEY, items);
 }
 
 export function downloadBlob(filename: string, blob: Blob): void {

@@ -1,4 +1,4 @@
-export type AppTab = 'scanner' | 'generator' | 'history' | 'settings';
+export type AppTab = 'scanner' | 'products' | 'generator' | 'history' | 'settings';
 
 export type ThemeMode = 'light' | 'dark';
 
