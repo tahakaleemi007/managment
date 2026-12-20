@@ -1012,3 +1012,116 @@ body,
 .spin-icon {
   animation: spin 1s linear infinite;
 }
+
+/* Barcode field Scan + Generate + Live Preview + Modal */
+.barcode-field-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.barcode-field-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.barcode-inline-btn {
+  min-height: 44px;
+}
+
+.field-warning {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: #b45309;
+}
+
+[data-theme='dark'] .field-warning {
+  color: #fbbf24;
+}
+
+.barcode-preview-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-muted);
+}
+
+.barcode-preview-svg-wrap {
+  background: #ffffff;
+  border-radius: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--border-subtle);
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.barcode-preview-svg-wrap svg {
+  display: block;
+  height: auto;
+  max-width: 220px;
+}
+
+.barcode-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(2, 6, 23, 0.76);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+}
+
+.barcode-modal-sheet {
+  width: 100%;
+  max-width: 520px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 14px 14px 0 0;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+  box-shadow: var(--shadow);
+}
+
+@media (min-width: 640px) {
+  .sm\:hidden {
+    display: none;
+  }
+  .barcode-field-wrap {
+    position: relative;
+    display: block;
+  }
+  .barcode-input-with-actions {
+    padding-right: 88px;
+  }
+  .barcode-field-actions {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .barcode-inline-btn {
+    min-height: 34px;
+    height: 34px;
+    width: 36px;
+    padding: 0;
+  }
+  .barcode-modal-backdrop {
+    align-items: center;
+    padding: 16px;
+  }
+  .barcode-modal-sheet {
+    border-radius: 12px;
+    padding: 18px;
+  }
+}

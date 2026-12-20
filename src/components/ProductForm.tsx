@@ -1,18 +1,29 @@
+import JsBarcode from 'jsbarcode';
 import {
+  AlertTriangle,
   Camera,
   ChevronDown,
   ChevronUp,
   Lock,
+  Printer,
   Save,
+  ScanLine,
   Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
-import { useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { BarcodeScanModal } from '@/components/BarcodeScanModal';
+import {
+  generateUniqueStoreEan13,
+  getBarcodeCheckDigitWarning,
+  printBarcodeLabel,
+} from '@/lib/barcodeFieldHelpers';
 import { calculateGstBreakdown, formatInr } from '@/lib/gst';
 import {
   createProduct,
   DuplicateBarcodeError,
+  getProductByBarcode,
   updateProduct,
   uploadProductImage,
 } from '@/lib/productsApi';
@@ -20,6 +31,7 @@ import {
   createEmptyDraft,
   draftFromProduct,
   resolveDraftGstPercent,
+  sanitizeBarcode,
   validateProductDraft,
 } from '@/lib/productValidation';
 import {
@@ -76,6 +88,8 @@ export function ProductForm({
 
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const previewSvgRef = useRef<SVGSVGElement | null>(null);
 
   const [draft, setDraft] = useState<ProductFormDraft>(() =>
     existingProduct ? draftFromProduct(existingProduct) : createEmptyDraft(initialBarcode),
@@ -103,6 +117,14 @@ export function ProductForm({
   const [imageUploadError, setImageUploadError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [duplicateProduct, setDuplicateProduct] = useState<Product | null>(null);
+  const [scanModalOpen, setScanModalOpen] = useState(false);
+  const [generatingBarcode, setGeneratingBarcode] = useState(false);
+  const [generatedPreviewCode, setGeneratedPreviewCode] = useState<string | null>(null);
+  const [barcodeActionError, setBarcodeActionError] = useState<string | null>(null);
+  const [liveDuplicate, setLiveDuplicate] = useState<{
+    barcode: string;
+    product: Product;
+  } | null>(null);
 
   const { effectiveDraft, appliedSuggestion } = useMemo(() => {
     if (!externalSuggestion || isEditing) {
@@ -140,17 +162,80 @@ export function ProductForm({
     return { effectiveDraft: next, appliedSuggestion: applied };
   }, [dirtyFields, draft, externalSuggestion, isEditing]);
 
+  const cleanBarcode = sanitizeBarcode(effectiveDraft.barcode);
+  const activeLiveDuplicate =
+    !barcodeLocked &&
+    cleanBarcode &&
+    liveDuplicate &&
+    liveDuplicate.barcode === cleanBarcode &&
+    liveDuplicate.product.id !== existingProduct?.id
+      ? liveDuplicate.product
+      : null;
+
+  const checkDigitWarning = useMemo(
+    () => getBarcodeCheckDigitWarning(effectiveDraft.barcode),
+    [effectiveDraft.barcode],
+  );
+
+  useEffect(() => {
+    if (barcodeLocked || !cleanBarcode) return;
+    if (existingProduct && existingProduct.barcode === cleanBarcode) return;
+
+    let active = true;
+    const timer = setTimeout(() => {
+      void getProductByBarcode(cleanBarcode)
+        .then((found) => {
+          if (!active) return;
+          setLiveDuplicate(found && found.id !== existingProduct?.id ? { barcode: cleanBarcode, product: found } : null);
+        })
+        .catch(() => {
+          // Non-blocking background check: ignore network/offline errors while typing
+        });
+    }, 350);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [barcodeLocked, cleanBarcode, existingProduct]);
+
+  const showGeneratedPreview = Boolean(
+    generatedPreviewCode && cleanBarcode === generatedPreviewCode,
+  );
+
+  useEffect(() => {
+    if (!showGeneratedPreview || !generatedPreviewCode || !previewSvgRef.current) return;
+    try {
+      JsBarcode(previewSvgRef.current, generatedPreviewCode, {
+        format: 'EAN13',
+        lineColor: '#0f172a',
+        background: '#ffffff',
+        width: 1.8,
+        height: 48,
+        margin: 6,
+        displayValue: true,
+        fontSize: 13,
+      });
+    } catch {
+      // Ignore preview render failure in headless environments
+    }
+  }, [generatedPreviewCode, showGeneratedPreview]);
+
   const validation = useMemo(() => validateProductDraft(effectiveDraft), [effectiveDraft]);
 
   const visibleErrors: ProductFormErrors = useMemo(() => {
     const e = validation.errors;
     return {
-      barcode: submitted || touched.barcode ? e.barcode : undefined,
+      barcode: activeLiveDuplicate
+        ? 'This barcode is already registered'
+        : submitted || touched.barcode
+          ? e.barcode
+          : undefined,
       name: submitted || touched.name ? e.name : undefined,
       price: submitted || touched.price ? e.price : undefined,
       gstPercent: submitted || touched.gstPercent ? e.gstPercent : undefined,
     };
-  }, [submitted, touched, validation.errors]);
+  }, [activeLiveDuplicate, submitted, touched, validation.errors]);
 
   const livePreview = useMemo(() => {
     const priceNum = Number(effectiveDraft.price);
@@ -165,6 +250,39 @@ export function ProductForm({
     setDraft((prev) => ({ ...prev, [key]: value }));
     setSubmitError(null);
     setDuplicateProduct(null);
+    if (key === 'barcode') {
+      setBarcodeActionError(null);
+    }
+  };
+
+  const handleModalScanned = (scannedCode: string) => {
+    setScanModalOpen(false);
+    updateField('barcode', scannedCode);
+    setTouched((p) => ({ ...p, barcode: false }));
+    setTimeout(() => {
+      nameInputRef.current?.focus();
+    }, 0);
+  };
+
+  const handleGenerateBarcode = async () => {
+    setBarcodeActionError(null);
+    setGeneratingBarcode(true);
+    try {
+      const code = await generateUniqueStoreEan13(async (candidate) => {
+        const existing = await getProductByBarcode(candidate);
+        return Boolean(existing && existing.id !== existingProduct?.id);
+      });
+      setGeneratedPreviewCode(code);
+      updateField('barcode', code);
+      setTouched((p) => ({ ...p, barcode: false }));
+      setLiveDuplicate(null);
+    } catch (err) {
+      setBarcodeActionError(
+        err instanceof Error ? err.message : 'Could not generate a unique barcode.',
+      );
+    } finally {
+      setGeneratingBarcode(false);
+    }
   };
 
   const handleImageFile = async (file: File) => {
@@ -187,7 +305,7 @@ export function ProductForm({
     setDuplicateProduct(null);
 
     const check = validateProductDraft(effectiveDraft);
-    if (!check.valid || !check.payload) {
+    if (!check.valid || !check.payload || activeLiveDuplicate) {
       return;
     }
 
@@ -245,21 +363,105 @@ export function ProductForm({
             </span>
           ) : null}
         </label>
-        <input
-          id={barcodeInputId}
-          type="text"
-          className={`input font-mono touch-input ${barcodeLocked ? 'input-locked' : ''} ${visibleErrors.barcode ? 'input-error' : ''}`}
-          value={effectiveDraft.barcode}
-          readOnly={barcodeLocked}
-          aria-readonly={barcodeLocked}
-          placeholder="Scan or type barcode"
-          onChange={(e) => updateField('barcode', e.target.value)}
-          onBlur={() => setTouched((p) => ({ ...p, barcode: true }))}
-        />
+
+        <div className="barcode-field-wrap">
+          <input
+            id={barcodeInputId}
+            type="text"
+            className={`input font-mono touch-input ${!barcodeLocked ? 'barcode-input-with-actions' : 'input-locked'} ${visibleErrors.barcode ? 'input-error' : ''}`}
+            value={effectiveDraft.barcode}
+            readOnly={barcodeLocked}
+            aria-readonly={barcodeLocked}
+            placeholder="Scan, generate, or type barcode"
+            onChange={(e) => updateField('barcode', e.target.value)}
+            onBlur={() => setTouched((p) => ({ ...p, barcode: true }))}
+          />
+
+          {!barcodeLocked ? (
+            <div className="barcode-field-actions">
+              <button
+                type="button"
+                className="btn btn-secondary barcode-inline-btn"
+                title="Scan barcode with camera"
+                aria-label="Scan barcode"
+                onClick={() => {
+                  setBarcodeActionError(null);
+                  setScanModalOpen(true);
+                }}
+              >
+                <ScanLine size={16} aria-hidden="true" />
+                <span className="sm:hidden">Scan</span>
+              </button>
+
+              <button
+                type="button"
+                className="btn btn-secondary barcode-inline-btn"
+                title="Generate unique EAN-13 barcode"
+                aria-label="Generate barcode"
+                disabled={generatingBarcode}
+                onClick={() => void handleGenerateBarcode()}
+              >
+                <Sparkles size={16} aria-hidden="true" />
+                <span className="sm:hidden">
+                  {generatingBarcode ? 'Generating…' : 'Generate'}
+                </span>
+              </button>
+            </div>
+          ) : null}
+        </div>
+
         {visibleErrors.barcode ? (
-          <p role="alert" className="field-error">
-            {visibleErrors.barcode}
+          <div role="alert" className="space-y-1.5">
+            <p className="field-error">{visibleErrors.barcode}</p>
+            {activeLiveDuplicate && onOpenExisting ? (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => onOpenExisting(activeLiveDuplicate)}
+              >
+                Open existing product ({activeLiveDuplicate.name})
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+
+        {!visibleErrors.barcode && checkDigitWarning ? (
+          <p role="note" className="field-warning flex items-center gap-1.5">
+            <AlertTriangle size={13} aria-hidden="true" className="shrink-0" />
+            <span>{checkDigitWarning}</span>
           </p>
+        ) : null}
+
+        {barcodeActionError ? (
+          <p role="alert" className="field-error">
+            {barcodeActionError}
+          </p>
+        ) : null}
+
+        {showGeneratedPreview && generatedPreviewCode ? (
+          <div className="barcode-preview-box">
+            <div className="barcode-preview-svg-wrap">
+              <svg
+                ref={previewSvgRef}
+                aria-label={`Generated barcode preview ${generatedPreviewCode}`}
+              />
+            </div>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm touch-btn shrink-0"
+              onClick={() =>
+                printBarcodeLabel({
+                  barcode: generatedPreviewCode,
+                  productName: effectiveDraft.name,
+                  priceLabel:
+                    livePreview.totalPrice > 0 ? formatInr(livePreview.totalPrice) : '',
+                })
+              }
+            >
+              <Printer size={14} aria-hidden="true" />
+              <span>Print label</span>
+            </button>
+          </div>
         ) : null}
       </div>
 
@@ -269,6 +471,7 @@ export function ProductForm({
           Product Name *
         </label>
         <input
+          ref={nameInputRef}
           id={nameInputId}
           type="text"
           className={`input touch-input ${visibleErrors.name ? 'input-error' : ''}`}
@@ -654,6 +857,13 @@ export function ProductForm({
           </button>
         ) : null}
       </div>
+
+      {scanModalOpen ? (
+        <BarcodeScanModal
+          onScanned={handleModalScanned}
+          onClose={() => setScanModalOpen(false)}
+        />
+      ) : null}
     </form>
   );
 }
