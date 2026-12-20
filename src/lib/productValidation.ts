@@ -63,6 +63,8 @@ export function createEmptyDraft(barcode = ''): ProductFormDraft {
     unit: '',
     description: '',
     imageUrl: '',
+    lowStockThreshold: '5',
+    parentProductId: '',
   };
 }
 
@@ -90,6 +92,8 @@ export function draftFromProduct(product: Product): ProductFormDraft {
     unit: product.unit ?? '',
     description: product.description ?? '',
     imageUrl: product.image_url ?? '',
+    lowStockThreshold: String(product.low_stock_threshold ?? 5),
+    parentProductId: product.parent_product_id ?? '',
   };
 }
 
@@ -178,6 +182,9 @@ export function validateProductDraft(draft: ProductFormDraft): {
     ? unitCandidate
     : null;
 
+  const rawThreshold = parseOptionalNonNegativeNumber(draft.lowStockThreshold ?? '', 3);
+  const parentId = sanitizeText(draft.parentProductId, 64);
+
   return {
     valid: true,
     errors: {},
@@ -197,6 +204,8 @@ export function validateProductDraft(draft: ProductFormDraft): {
       unit,
       description: sanitizeText(draft.description, 1000),
       image_url: sanitizeOptionalHttpUrl(draft.imageUrl),
+      low_stock_threshold: rawThreshold ?? 5,
+      parent_product_id: parentId,
     },
   };
 }

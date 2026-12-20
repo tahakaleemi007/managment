@@ -63,6 +63,11 @@ function normalizeDbRow(row: Record<string, unknown>): Product {
     unit: row.unit ? (String(row.unit) as Product['unit']) : null,
     description: row.description ? String(row.description) : null,
     image_url: row.image_url ? String(row.image_url) : null,
+    low_stock_threshold:
+      row.low_stock_threshold !== null && row.low_stock_threshold !== undefined
+        ? Number(row.low_stock_threshold)
+        : 5,
+    parent_product_id: row.parent_product_id ? String(row.parent_product_id) : null,
     created_at: String(row.created_at),
     updated_at: String(row.updated_at),
   };
@@ -88,6 +93,11 @@ function sanitizePayloadForDb(payload: ProductWritePayload): ProductWritePayload
     unit: payload.unit,
     description: sanitizeText(payload.description, 1000),
     image_url: sanitizeText(payload.image_url, 500),
+    low_stock_threshold:
+      payload.low_stock_threshold !== undefined && payload.low_stock_threshold >= 0
+        ? payload.low_stock_threshold
+        : 5,
+    parent_product_id: payload.parent_product_id ?? null,
   };
 }
 
@@ -170,12 +180,82 @@ export async function createProduct(payload: ProductWritePayload): Promise<Produ
   }
 }
 
-export async function updateProduct(id: string, payload: ProductWritePayload): Promise<Product> {
+export interface PaginatedProductsResult {
+  items: Product[];
+  total: number;
+}
+
+export async function listProductsPage(params: {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  category?: string;
+  sortBy?: 'recent' | 'name' | 'price-asc' | 'price-desc';
+}): Promise<PaginatedProductsResult> {
+  assertOnlineAndConfigured();
+  const page = Math.max(1, params.page ?? 1);
+  const pageSize = Math.min(100, Math.max(1, params.pageSize ?? 25));
+  const from = (page - 1) * pageSize;
+  const to = from + pageSize - 1;
+
+  try {
+    const supabase = getSupabaseClient();
+    let query = supabase.from('products').select('*', { count: 'exact' });
+
+    const term = params.search?.replace(/[%_,()]/g, ' ').trim();
+    if (term) {
+      query = query.or(
+        `name.ilike.%${term}%,barcode.ilike.%${term}%,brand.ilike.%${term}%,sku.ilike.%${term}%`,
+      );
+    }
+
+    if (params.category && params.category !== 'all') {
+      query = query.eq('category', params.category);
+    }
+
+    if (params.sortBy === 'name') {
+      query = query.order('name', { ascending: true });
+    } else if (params.sortBy === 'price-asc') {
+      query = query.order('price', { ascending: true });
+    } else if (params.sortBy === 'price-desc') {
+      query = query.order('price', { ascending: false });
+    } else {
+      query = query.order('updated_at', { ascending: false });
+    }
+
+    const { data, count, error } = await query.range(from, to);
+    if (error) {
+      if (isNetworkFailure(error)) throw new OfflineDatabaseError();
+      throw new Error(error.message);
+    }
+
+    return {
+      items: (data ?? []).map((row) => normalizeDbRow(row as Record<string, unknown>)),
+      total: count ?? 0,
+    };
+  } catch (err) {
+    if (err instanceof OfflineDatabaseError) throw err;
+    if (isNetworkFailure(err)) throw new OfflineDatabaseError();
+    throw err;
+  }
+}
+
+export async function updateProduct(
+  id: string,
+  payload: ProductWritePayload,
+  actor?: { name: string; role: 'admin' | 'staff' },
+): Promise<Product> {
   assertOnlineAndConfigured();
   const clean = sanitizePayloadForDb(payload);
 
   try {
     const supabase = getSupabaseClient();
+    const { data: beforeRow } = await supabase
+      .from('products')
+      .select('price, cost_price, gst_percent, name')
+      .eq('id', id)
+      .maybeSingle();
+
     const { data, error } = await supabase
       .from('products')
       .update(clean)
@@ -192,7 +272,42 @@ export async function updateProduct(id: string, payload: ProductWritePayload): P
       throw new Error(error.message);
     }
 
-    return normalizeDbRow(data as Record<string, unknown>);
+    const updated = normalizeDbRow(data as Record<string, unknown>);
+
+    if (beforeRow) {
+      const prevPrice = Number(beforeRow.price);
+      const prevCost =
+        beforeRow.cost_price !== null && beforeRow.cost_price !== undefined
+          ? Number(beforeRow.cost_price)
+          : null;
+      const prevGst = Number(beforeRow.gst_percent);
+
+      if (
+        prevPrice !== updated.price ||
+        prevCost !== updated.cost_price ||
+        prevGst !== updated.gst_percent
+      ) {
+        await supabase.from('audit_logs').insert({
+          action: 'price_edit',
+          entity_type: 'product',
+          entity_id: id,
+          actor_name: actor?.name || 'Owner',
+          actor_role: actor?.role || 'admin',
+          summary: `Price/GST edited on ${updated.name}: ₹${prevPrice} (${prevGst}%) -> ₹${updated.price} (${updated.gst_percent}%)`,
+          metadata: {
+            barcode: updated.barcode,
+            before_price: prevPrice,
+            after_price: updated.price,
+            before_cost: prevCost,
+            after_cost: updated.cost_price,
+            before_gst: prevGst,
+            after_gst: updated.gst_percent,
+          },
+        });
+      }
+    }
+
+    return updated;
   } catch (err) {
     if (err instanceof DuplicateBarcodeError || err instanceof OfflineDatabaseError) throw err;
     if (isNetworkFailure(err)) throw new OfflineDatabaseError();
@@ -207,6 +322,11 @@ export async function deleteProduct(id: string): Promise<void> {
     const supabase = getSupabaseClient();
     const { error } = await supabase.from('products').delete().eq('id', id);
     if (error) {
+      if (error.code === '23503') {
+        throw new Error(
+          'Cannot delete this product because it is referenced by existing bills or stock ledger records.',
+        );
+      }
       if (isNetworkFailure(error)) throw new OfflineDatabaseError();
       throw new Error(error.message);
     }

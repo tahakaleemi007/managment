@@ -29,6 +29,8 @@ export interface Product {
   unit: ProductUnit | null;
   description: string | null;
   image_url: string | null;
+  low_stock_threshold?: number;
+  parent_product_id?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -49,6 +51,8 @@ export interface ProductWritePayload {
   unit: ProductUnit | null;
   description: string | null;
   image_url: string | null;
+  low_stock_threshold?: number;
+  parent_product_id?: string | null;
 }
 
 export interface ProductFormDraft {
@@ -69,6 +73,8 @@ export interface ProductFormDraft {
   unit: '' | ProductUnit;
   description: string;
   imageUrl: string;
+  lowStockThreshold?: string;
+  parentProductId?: string;
 }
 
 export interface ProductFormErrors {
