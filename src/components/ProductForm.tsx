@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { BarcodeScanModal } from '@/components/BarcodeScanModal';
+import { navigateSpa } from '@/config/siteInfo';
 import {
   generateUniqueStoreEan13,
   getBarcodeCheckDigitWarning,
@@ -847,6 +848,9 @@ export function ProductForm({
               <img
                 src={effectiveDraft.imageUrl}
                 alt="Product preview"
+                width={56}
+                height={56}
+                loading="lazy"
                 className="product-thumb"
               />
             ) : null}
@@ -897,6 +901,32 @@ export function ProductForm({
           </button>
         ) : null}
       </div>
+
+      <p className="muted-text text-xs">
+        Product entries follow store{' '}
+        <a
+          href="/privacy"
+          className="underline"
+          onClick={(e) => {
+            e.preventDefault();
+            navigateSpa('/privacy');
+          }}
+        >
+          Privacy Policy
+        </a>{' '}
+        and{' '}
+        <a
+          href="/terms"
+          className="underline"
+          onClick={(e) => {
+            e.preventDefault();
+            navigateSpa('/terms');
+          }}
+        >
+          Terms &amp; Conditions
+        </a>
+        .
+      </p>
 
       {scanModalOpen ? (
         <BarcodeScanModal

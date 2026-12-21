@@ -654,7 +654,7 @@ export function InventoryView({
         </div>
 
         {notice ? (
-          <div role="status" className="alert alert-info flex items-center gap-2 text-xs">
+          <div role="status" aria-live="polite" className="alert alert-info flex items-center gap-2 text-xs">
             <Check size={15} />
             <span>{notice}</span>
           </div>
@@ -727,7 +727,7 @@ export function InventoryView({
                 {products.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
-                    {p.variant ? ` (${p.variant})` : ''} — Stock: {p.stock_quantity ?? 0}
+                    {p.variant ? ` (${p.variant})` : ''} (Stock: {p.stock_quantity ?? 0})
                   </option>
                 ))}
               </select>

@@ -26,7 +26,7 @@ export const strings = {
   },
   scanner: {
     title: 'Code Scanner',
-    subtitle: 'Camera live scan or drop any image — QR, Data Matrix, Aztec, PDF417 & 1D barcodes.',
+    subtitle: 'Camera live scan or drop any image: QR, Data Matrix, Aztec, PDF417 & 1D barcodes.',
     startCamera: 'Start camera',
     stopCamera: 'Stop camera',
     switchCamera: 'Switch camera',
@@ -38,7 +38,7 @@ export const strings = {
     muteAudio: 'Mute beep',
     unmuteAudio: 'Unmute beep',
     uploadLabel: 'Scan from image or drag & drop',
-    uploadHint: 'PNG, JPG, WebP or GIF — decoded 100% locally',
+    uploadHint: 'PNG, JPG, WebP or GIF, decoded 100% locally',
     cameraSecureHint: 'Camera access requires HTTPS or localhost.',
     noResultYet: 'Point the camera at any barcode/QR or upload an image to decode it.',
     recentSessionScans: 'Session scan log',

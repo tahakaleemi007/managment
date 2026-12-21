@@ -1,5 +1,6 @@
 import { Camera, Database, Download, Moon, Shield, Smartphone, Sun, UserPlus, Volume2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
+import { navigateSpa } from '@/config/siteInfo';
 import { strings } from '@/i18n/strings';
 import { adminCreateShopUser, adminUpdateShopUser, listShopAccounts } from '@/lib/authApi';
 import { exportAllShopData } from '@/lib/inventoryApi';
@@ -376,7 +377,7 @@ export function SettingsView({
               />
 
               {userMsg ? (
-                <div role="status" className="alert alert-info text-xs">
+                <div role="status" aria-live="polite" className="alert alert-info text-xs">
                   {userMsg}
                 </div>
               ) : null}
@@ -390,6 +391,32 @@ export function SettingsView({
                 <UserPlus size={15} aria-hidden="true" />
                 <span>{savingUser ? 'Creating…' : 'Add Staff / Admin Account'}</span>
               </button>
+
+              <p className="muted-text text-xs">
+                Staff accounts follow our{' '}
+                <a
+                  href="/privacy"
+                  className="underline"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateSpa('/privacy');
+                  }}
+                >
+                  Privacy Policy
+                </a>{' '}
+                and{' '}
+                <a
+                  href="/terms"
+                  className="underline"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateSpa('/terms');
+                  }}
+                >
+                  Terms &amp; Conditions
+                </a>
+                .
+              </p>
             </form>
           </div>
 
@@ -414,7 +441,7 @@ export function SettingsView({
       <div className="card space-y-3">
         <h3 className="section-title text-sm">{strings.settings.pwaStatusLabel}</h3>
         <p className="muted-text text-xs">
-          100% browser-side processing — {scanCount} saved scans and {generatedCount} generated
+          100% browser-side processing: {scanCount} saved scans and {generatedCount} generated
           codes stored locally.
         </p>
         <div className="flex flex-wrap items-center gap-2">

@@ -355,7 +355,7 @@ export function ProductsView({
         </div>
 
         {notice ? (
-          <div role="status" className="alert alert-info text-xs">
+          <div role="status" aria-live="polite" className="alert alert-info text-xs">
             {notice}
           </div>
         ) : null}

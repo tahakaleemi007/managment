@@ -273,7 +273,7 @@ describe('Scanner product lookup and registration flow', () => {
     fireEvent.click(screen.getByRole('button', { name: /Save Product/i }));
 
     expect(
-      await screen.findByText(/Saved "Classic Salted Chips" — ready for next scan/i),
+      await screen.findByText(/Saved "Classic Salted Chips"\. Ready for next scan\./i),
     ).toBeInTheDocument();
     expect(beepSpy).toHaveBeenCalled();
     expect(vibeSpy).toHaveBeenCalled();

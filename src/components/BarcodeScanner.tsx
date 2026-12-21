@@ -479,7 +479,7 @@ export const BarcodeScanner = forwardRef<BarcodeScannerHandle, BarcodeScannerPro
           <p className="muted-text text-xs">
             {focusSupported
               ? strings.scanner.tapToFocusHint
-              : 'Camera active — align any EAN, UPC, Code 128, Code 39, or QR code.'}
+              : 'Camera active: align any EAN, UPC, Code 128, Code 39, or QR code.'}
           </p>
         ) : null}
 

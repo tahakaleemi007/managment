@@ -88,11 +88,14 @@ These rules apply to every task.
 > Fill in from the real repo. Keep one line per important file. Remove anything that does not exist.
 
 ```
-/                     root: package.json, vite.config.ts, tsconfig.json, .env.example, PROJECT_CONTEXT.md
+/                     root: package.json, vite.config.ts, capacitor.config.ts, tsconfig.json, vercel.json, index.html, .env.example, PROJECT_CONTEXT.md
+  .github/workflows/  deploy.yml, android-apk.yml (CI Capacitor Android APK build & GitHub Release)
+  android/            Capacitor Android native project (AndroidManifest camera permissions, signed release config)
   supabase/migrations/202612200001_create_products.sql, 202612200002_inventory_billing_reports_roles.sql
   src/
-    App.tsx           Main shell, role-gated navigation (Scanner, Products, Inventory, Reports, Generator, History, Settings), auth gate
-    components/       AuthGate.tsx, BarcodeScanner.tsx, BarcodeScanModal.tsx, BillCheckoutPanel.tsx, ProductCard.tsx, ProductForm.tsx
+    App.tsx           Main shell, path routing, dynamic SEO title/meta, mobile hamburger drawer, footer, role-gated navigation
+    config/           siteInfo.ts (brand metadata, custom domain, APK download URL, configurable tel:/mailto: links)
+    components/       AuthGate.tsx, BarcodeScanner.tsx, BarcodeScanModal.tsx, BillCheckoutPanel.tsx, DownloadAppView.tsx, LegalViews.tsx, NotFoundView.tsx, ProductCard.tsx, ProductForm.tsx
     features/
       scanner/        ScannerView.tsx (scan-to-lookup, register/edit flow, continuous mode, POS checkout)
       products/       ProductsView.tsx (paginated search, category filter, sort, edit/delete, CSV/Excel)
@@ -103,7 +106,7 @@ These rules apply to every task.
       settings/       SettingsView.tsx (preferences, Admin Staff/Admin user management, JSON backup)
     lib/              gst.ts, productValidation.ts, barcodeFieldHelpers.ts, productsApi.ts, inventoryApi.ts, authApi.ts, reportsEngine.ts, reportExports.ts, supabase.ts, storage.ts, feedback.ts, smartParser.ts, checkDigits.ts, codeRenderer.ts, qrPayloads.ts
     types/            barcode.ts, product.ts, inventory.ts
-  public/             PWA icons and favicon
+  public/             PWA icons, favicons, 404.html, robots.txt, sitemap.xml
 ```
 
 **Key modules (fill in once they exist):**
@@ -123,6 +126,8 @@ These rules apply to every task.
 
 Format: `YYYY-MM-DD | phase | what was done | files touched | tested how | status`
 
+- 2026-12-21 | Mobile App | Added Capacitor (`@capacitor/core`, `@capacitor/cli`, `@capacitor/android`) Android project with HTTPS WebView scheme, `CAMERA`/`VIBRATE`/`FLASHLIGHT` permissions, release signing config, GitHub Actions APK CI + public GitHub Release (`BarcodeStudio.apk`), and public `/download` landing page with QR code + LinkedIn share flow | `capacitor.config.ts`, `package.json`, `.gitignore`, `eslint.config.js`, `.env.example`, `.github/workflows/android-apk.yml`, `android/app/src/main/AndroidManifest.xml`, `android/app/build.gradle`, `src/config/siteInfo.ts`, `src/components/DownloadAppView.tsx`, `src/App.tsx`, `src/App.test.tsx`, `vite.config.ts`, `public/sitemap.xml` | `npm run typecheck`, `npm run lint`, `npm test` (41 passed), `npm run cap:sync` | done
+- 2026-12-21 | Frontend Audit | Completed 34-item UX, responsive, link, SEO, design-rule, legal, and domain audit: overflow/320-768px fixes, >=44px tap targets, animated accessible hamburger drawer, path routing + clickable logo + footer `tel:`/`mailto:` + dynamic copyright year, per-page title/meta/canonical/OG tags, 16x16 & 32x32 PNG favicons, removed em dashes & 999px pill radii, cleaned placeholder text, added `PrivacyPolicyView` (`/privacy`) and `TermsView` (`/terms`) linked from footer and forms, `NotFoundView` + `vercel.json` + `public/404.html`, configurable `VITE_SITE_URL` domain + dynamic `sitemap.xml` & `robots.txt`, explicit image dimensions + client-side WebP compression | `index.html`, `vite.config.ts`, `vercel.json`, `.env.example`, `public/404.html`, `public/robots.txt`, `public/sitemap.xml`, `public/favicon-16x16.png`, `public/favicon-32x32.png`, `scripts/generate-icons.mjs`, `src/config/siteInfo.ts`, `src/components/LegalViews.tsx`, `src/components/NotFoundView.tsx`, `src/components/AuthGate.tsx`, `src/components/BarcodeScanner.tsx`, `src/components/ProductCard.tsx`, `src/components/ProductForm.tsx`, `src/features/generator/GeneratorView.tsx`, `src/features/inventory/InventoryView.tsx`, `src/features/products/ProductsView.tsx`, `src/features/scanner/ScannerView.tsx`, `src/features/settings/SettingsView.tsx`, `src/i18n/strings.ts`, `src/lib/productsApi.ts`, `src/lib/qrPayloads.ts`, `src/index.css`, `src/App.tsx`, `src/App.test.tsx`, `src/features/scanner/ScannerProductFlow.test.tsx` | `npm run typecheck`, `npm run lint`, `npm test` (41 passed), `npm run build` | done
 - 2026-12-20 | Phase 2 & 3 | Refined models, charts, modals, and thermal printing: added `admin_update_shop_user` RPC (activate/deactivate & PIN reset), synced bill cart product stock/prices in `App.tsx`, reconciled sales trend & payment charts net of returns, added 58/80mm thermal receipt printing (`printThermalInvoice`), expandable bill items & modal cancel/return dialogs, and paginated full-bill fetch in Reports | `supabase/migrations/202612200003_admin_user_controls.sql`, `src/lib/authApi.ts`, `src/lib/reportsEngine.ts`, `src/lib/reportExports.ts`, `src/App.tsx`, `src/components/BillCheckoutPanel.tsx`, `src/features/inventory/InventoryView.tsx`, `src/features/reports/ReportsView.tsx`, `src/features/settings/SettingsView.tsx`, `src/App.test.tsx`, `src/lib/reportsEngine.test.ts`, `src/features/inventory/InventoryAndBilling.test.tsx` | `npm run typecheck`, `npm run lint`, `npm test` (40 passed), `npm run build` | done
 - 2026-12-20 | Phase 2 & 3 | Added persistent GST billing (`bills`, `bill_items`) with atomic stock deduction & soft-cancel restore, append-only `stock_ledger`, Stock In (+1 repeat scan), Adjustments, Stock-take, Variants, Low-Stock alerts + reorder export, Returns + Credit Notes (`credit_notes`), Reports Dashboard (KPIs, SVG charts, Sales/GST/Valuation/Profit/Dead Stock + CSV/Excel/PDF), Admin/Staff PIN login (`shop_users`), `audit_logs`, and full JSON backup | `supabase/migrations/202612200002_inventory_billing_reports_roles.sql`, `src/types/inventory.ts`, `src/lib/inventoryApi.ts`, `src/lib/authApi.ts`, `src/lib/reportsEngine.ts`, `src/lib/reportExports.ts`, `src/components/BillCheckoutPanel.tsx`, `src/components/AuthGate.tsx`, `src/features/inventory/InventoryView.tsx`, `src/features/reports/ReportsView.tsx`, `src/features/settings/SettingsView.tsx`, `src/App.tsx` | `npm run typecheck`, `npm run lint`, `npm test` (39 passed), `npm run build`, live Postgres RPC transaction test | done
 - 2026-12-20 | Phase 1 | Added Supabase `products` schema + Storage bucket + server trigger validation, GST engine, `ProductForm`, `ProductCard`, `BarcodeScanner`, scan-to-lookup & continuous mode, `ProductsView` with search/filter/sort/CSV/Excel | `supabase/migrations/202612200001_create_products.sql`, `src/lib/*`, `src/components/*`, `src/features/scanner/ScannerView.tsx`, `src/features/products/ProductsView.tsx`, `src/App.tsx`, `src/index.css` | `npm run typecheck`, `npm run lint`, `npm test` (24 passed), `npm run build`, Postgres SQL checks | done
@@ -142,7 +147,10 @@ Format: `YYYY-MM-DD | decision | reason`
 
 ## 9. Open issues and TODO
 
+- [ ] Connect custom domain in Vercel, update DNS, and set `VITE_SITE_URL` in Vercel environment variables.
+- [ ] Replace legal & contact placeholders via `VITE_SHOP_PHONE`, `VITE_SHOP_EMAIL`, `VITE_LEGAL_BUSINESS_NAME`, and `VITE_LEGAL_BUSINESS_ADDRESS`, and have the `/privacy` and `/terms` templates reviewed by counsel.
 - [ ] Optionally set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in Vercel project settings if rotating or pointing to a different Supabase project.
+- [ ] Optional: add Android release keystore secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) in GitHub repository Settings for consistent release signing across app updates and Play Store submission.
 - [ ] Optional: add Supabase Auth JWT session tokens if expanding to multi-branch cloud accounts.
 - *(agent: add anything you find but were not asked to fix, instead of fixing it silently)*
 

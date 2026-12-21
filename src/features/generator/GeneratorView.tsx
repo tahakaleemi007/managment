@@ -13,6 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { siteInfo } from '@/config/siteInfo';
 import { strings } from '@/i18n/strings';
 import { BARCODE_DEFAULT_SAMPLES, validate1DBarcode } from '@/lib/checkDigits';
 import {
@@ -102,7 +103,9 @@ export function GeneratorView({
         },
   );
 
-  const [bulkText, setBulkText] = useState('https://example.com,Homepage\nBARCODE-001,Box A\nBARCODE-002,Box B');
+  const [bulkText, setBulkText] = useState(
+    `${siteInfo.siteUrl},Store App\nBARCODE-001,Box A\nBARCODE-002,Box B`,
+  );
   const [bulkFormat, setBulkFormat] = useState<'qr' | Barcode1DType>('qr');
   const [bulkExportKind, setBulkExportKind] = useState<'png' | 'svg'>('png');
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -196,7 +199,7 @@ export function GeneratorView({
     try {
       if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) {
         await navigator.clipboard.writeText(activeValidation.payload);
-        setNotice('Image clipboard unsupported here — encoded text copied instead.');
+        setNotice('Image clipboard unsupported here: encoded text copied instead.');
         return;
       }
       const blob = await canvasToPngBlob(canvas);
@@ -226,7 +229,7 @@ export function GeneratorView({
         await navigator.share({ title: activeValidation.label, text: activeValidation.payload });
         return;
       }
-      setNotice('Web Share API is unavailable on this browser — use PNG/SVG export.');
+      setNotice('Web Share API is unavailable on this browser; use PNG or SVG export.');
     } catch (err) {
       if ((err as Error).name !== 'AbortError') {
         setNotice('Could not share generated code.');
@@ -448,7 +451,7 @@ export function GeneratorView({
             </button>
 
             {notice ? (
-              <div role="status" className="alert alert-info">
+              <div role="status" aria-live="polite" className="alert alert-info">
                 {notice}
               </div>
             ) : null}
@@ -520,7 +523,7 @@ export function GeneratorView({
                     <input
                       type="url"
                       className="input"
-                      placeholder="https://example.com"
+                      placeholder="https://yourstore.in"
                       value={String(qrFields.url ?? '')}
                       onChange={(e) => updateQrField('url', e.target.value)}
                     />
@@ -791,7 +794,7 @@ export function GeneratorView({
                       <span>Payee UPI ID (VPA)</span>
                       <input
                         className="input"
-                        placeholder="merchant@upi"
+                        placeholder="storehandle@okaxis"
                         value={String(qrFields.pa ?? '')}
                         onChange={(e) => updateQrField('pa', e.target.value)}
                       />
@@ -1072,7 +1075,7 @@ export function GeneratorView({
               </button>
 
               {notice ? (
-                <div role="status" className="alert alert-info text-xs">
+                <div role="status" aria-live="polite" className="alert alert-info text-xs">
                   {notice}
                 </div>
               ) : null}

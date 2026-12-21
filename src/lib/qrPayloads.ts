@@ -1,3 +1,4 @@
+import { siteInfo } from '@/config/siteInfo';
 import type { QrTemplateType } from '@/types/barcode';
 
 function escapeWifiField(value: string): string {
@@ -22,24 +23,24 @@ export function getDefaultQrFields(type: QrTemplateType): QrFieldsState {
     case 'text':
       return { text: 'Hello from Barcode Studio' };
     case 'url':
-      return { url: 'https://example.com' };
+      return { url: siteInfo.siteUrl };
     case 'wifi':
-      return { ssid: 'Office-WiFi', password: '', security: 'WPA', hidden: false };
+      return { ssid: 'Store-Guest-WiFi', password: '', security: 'WPA', hidden: false };
     case 'email':
-      return { to: 'hello@example.com', subject: '', body: '' };
+      return { to: 'support@barcodestudio.app', subject: '', body: '' };
     case 'phone':
-      return { phone: '+919876543210' };
+      return { phone: '' };
     case 'sms':
-      return { phone: '+919876543210', message: 'Hi!' };
+      return { phone: '', message: '' };
     case 'vcard':
       return {
-        firstName: 'Aarav',
-        lastName: 'Sharma',
-        org: 'Supply Operations',
-        title: 'Warehouse Lead',
-        phone: '+919876543210',
-        email: 'aarav@example.com',
-        url: '',
+        firstName: '',
+        lastName: '',
+        org: 'Barcode Studio Store',
+        title: '',
+        phone: '',
+        email: '',
+        url: siteInfo.siteUrl,
         address: '',
       };
     case 'event':
@@ -54,7 +55,7 @@ export function getDefaultQrFields(type: QrTemplateType): QrFieldsState {
       return { lat: '28.6139', lng: '77.2090', label: 'New Delhi' };
     case 'upi':
       return {
-        pa: 'merchant@upi',
+        pa: '',
         pn: 'Barcode Studio Store',
         am: '',
         cu: 'INR',
@@ -87,7 +88,7 @@ export function buildQrPayload(
         new URL(url);
         return { payload: url, label: url.slice(0, 48) };
       } catch {
-        return { payload: '', error: 'Enter a valid URL (e.g. https://example.com).', label: 'URL' };
+        return { payload: '', error: 'Enter a valid URL (e.g. https://yourstore.in).', label: 'URL' };
       }
     }
 

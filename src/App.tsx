@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import {
   AlertTriangle,
   BarChart3,
@@ -6,14 +7,22 @@ import {
   Download,
   History,
   LogOut,
+  Mail,
+  Menu,
   Moon,
   Package,
+  Phone,
   QrCode,
   Settings as SettingsIcon,
   Sun,
+  X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AuthGate } from '@/components/AuthGate';
+import { DownloadAppView } from '@/components/DownloadAppView';
+import { PrivacyPolicyView, TermsView } from '@/components/LegalViews';
+import { NotFoundView } from '@/components/NotFoundView';
+import { siteInfo } from '@/config/siteInfo';
 import { GeneratorView } from '@/features/generator/GeneratorView';
 import { HistoryView } from '@/features/history/HistoryView';
 import { InventoryView } from '@/features/inventory/InventoryView';
@@ -64,6 +73,112 @@ const NAV_ITEMS: Array<{
   { id: 'settings', label: strings.nav.settings, icon: SettingsIcon, adminOnly: true },
 ];
 
+const PAGE_SEO: Record<
+  AppTab | 'privacy' | 'terms' | 'download' | 'notFound' | 'login',
+  { title: string; description: string }
+> = {
+  scanner: {
+    title: 'Scanner & Billing | Barcode Studio',
+    description:
+      'Scan barcodes and QR codes with your camera, look up products instantly, and build GST bills in seconds.',
+  },
+  products: {
+    title: 'Products Catalog | Barcode Studio',
+    description:
+      'Browse, search, edit, import, and export registered products with pricing, GST slabs, and stock levels.',
+  },
+  inventory: {
+    title: 'Inventory & Stock | Barcode Studio',
+    description:
+      'Manage stock-in receipts, adjustments, physical stock-takes, returns, and low-stock reorder alerts.',
+  },
+  reports: {
+    title: 'Sales & GST Reports | Barcode Studio',
+    description:
+      'View daily and monthly sales trends, GST summaries, stock valuation, profit reports, and dead stock.',
+  },
+  generator: {
+    title: 'Code Generator | Barcode Studio',
+    description:
+      'Generate high-contrast QR codes, UPI payment codes, and 1D retail barcodes in SVG or PNG with bulk ZIP export.',
+  },
+  history: {
+    title: 'Scan History | Barcode Studio',
+    description:
+      'Review pinned and recent scanned barcodes, generated labels, and export or restore your code library.',
+  },
+  settings: {
+    title: 'Store Settings | Barcode Studio',
+    description:
+      'Configure scanner camera defaults, alerts, staff accounts, backups, and display theme preferences.',
+  },
+  privacy: {
+    title: 'Privacy Policy | Barcode Studio',
+    description:
+      'Read how Barcode Studio processes camera scans, local browser preferences, product catalog records, and billing data.',
+  },
+  terms: {
+    title: 'Terms & Conditions | Barcode Studio',
+    description:
+      'Review store usage terms, role access responsibilities, GST billing notes, and backup policies for Barcode Studio.',
+  },
+  download: {
+    title: 'Download Mobile App | Barcode Studio',
+    description:
+      'Download the Barcode Studio Android APK built with Capacitor or share the direct installer link on LinkedIn.',
+  },
+  notFound: {
+    title: 'Page Not Found | Barcode Studio',
+    description:
+      'The requested Barcode Studio page could not be found. Return to the scanner or select a valid section.',
+  },
+  login: {
+    title: 'Sign In | Barcode Studio',
+    description:
+      'Sign in as store Admin or Staff to access barcode scanning, billing, inventory, and reports.',
+  },
+};
+
+type PublicRoute = 'privacy' | 'terms' | 'download' | null;
+
+const VALID_TABS = new Set<AppTab>([
+  'scanner',
+  'products',
+  'inventory',
+  'reports',
+  'generator',
+  'history',
+  'settings',
+]);
+
+const BASE_PATH = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '');
+
+function getTabHref(tab: AppTab): string {
+  return tab === 'scanner' ? BASE_PATH || '/' : `${BASE_PATH}/${tab}`;
+}
+
+function getPublicHref(page: 'privacy' | 'terms' | 'download'): string {
+  return `${BASE_PATH}/${page}`;
+}
+
+function parseRoute(pathname: string): { tab: AppTab; legal: PublicRoute; notFound: boolean } {
+  let rel = pathname;
+  if (BASE_PATH && rel.startsWith(BASE_PATH)) {
+    rel = rel.slice(BASE_PATH.length);
+  }
+  const segment = rel.replace(/^\/+|\/+$/g, '').toLowerCase();
+  if (!segment || segment === 'index.html' || segment === 'scanner') {
+    return { tab: 'scanner', legal: null, notFound: false };
+  }
+  if (segment === 'privacy' || segment === 'terms' || segment === 'download') {
+    return { tab: 'scanner', legal: segment, notFound: false };
+  }
+  if (VALID_TABS.has(segment as AppTab)) {
+    return { tab: segment as AppTab, legal: null, notFound: false };
+  }
+  return { tab: 'scanner', legal: null, notFound: true };
+}
+
 interface AppProps {
   initialUser?: ShopUser | null;
 }
@@ -72,7 +187,14 @@ export function App({ initialUser }: AppProps = {}) {
   const [currentUser, setCurrentUser] = useState<ShopUser | null>(() =>
     initialUser !== undefined ? initialUser : loadSessionUser(),
   );
-  const [activeTab, setActiveTab] = useState<AppTab>('scanner');
+  const initialRoute =
+    typeof window !== 'undefined'
+      ? parseRoute(window.location.pathname)
+      : { tab: 'scanner' as AppTab, legal: null as PublicRoute, notFound: false };
+  const [activeTab, setActiveTab] = useState<AppTab>(initialRoute.tab);
+  const [legalPage, setLegalPage] = useState<PublicRoute>(initialRoute.legal);
+  const [isNotFound, setIsNotFound] = useState<boolean>(initialRoute.notFound);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
   const [scans, setScans] = useState<ScanHistoryItem[]>(() => loadScanHistory());
   const [generated, setGenerated] = useState<GeneratedHistoryItem[]>(() => loadGeneratedHistory());
@@ -85,6 +207,29 @@ export function App({ initialUser }: AppProps = {}) {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', settings.theme);
   }, [settings.theme]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const parsed = parseRoute(window.location.pathname);
+      setActiveTab(parsed.tab);
+      setLegalPage(parsed.legal);
+      setIsNotFound(parsed.notFound);
+      setMobileMenuOpen(false);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileMenuOpen]);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -144,6 +289,81 @@ export function App({ initialUser }: AppProps = {}) {
     }
     return 'scanner';
   }, [activeTab, visibleNavItems]);
+
+  const navigateTo = useCallback((tab: AppTab) => {
+    setActiveTab(tab);
+    setLegalPage(null);
+    setIsNotFound(false);
+    setMobileMenuOpen(false);
+    if (typeof window !== 'undefined') {
+      const targetHref = getTabHref(tab);
+      if (window.location.pathname !== targetHref) {
+        try {
+          window.history.pushState({ tab }, '', targetHref);
+        } catch {
+          // Ignore pushState restrictions in embedded contexts
+        }
+      }
+    }
+  }, []);
+
+  const navigatePublic = useCallback((page: 'privacy' | 'terms' | 'download') => {
+    setLegalPage(page);
+    setIsNotFound(false);
+    setMobileMenuOpen(false);
+    if (typeof window !== 'undefined') {
+      const targetHref = getPublicHref(page);
+      if (window.location.pathname !== targetHref) {
+        try {
+          window.history.pushState({ publicPage: page }, '', targetHref);
+        } catch {
+          // Ignore pushState restrictions in embedded contexts
+        }
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const seoKey: keyof typeof PAGE_SEO = legalPage
+      ? legalPage
+      : !currentUser
+        ? 'login'
+        : isNotFound
+          ? 'notFound'
+          : safeActiveTab;
+    const seo = PAGE_SEO[seoKey];
+    document.title = seo.title;
+
+    const upsertMeta = (attr: 'name' | 'property', key: string, value: string) => {
+      let el = document.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`);
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(attr, key);
+        document.head.appendChild(el);
+      }
+      el.setAttribute('content', value);
+    };
+
+    const routeSuffix = legalPage
+      ? `/${legalPage}`
+      : isNotFound || !currentUser || safeActiveTab === 'scanner'
+        ? '/'
+        : `/${safeActiveTab}`;
+    const canonicalUrl = `${siteInfo.siteUrl}${routeSuffix}`;
+
+    upsertMeta('name', 'description', seo.description);
+    upsertMeta('property', 'og:title', seo.title);
+    upsertMeta('property', 'og:description', seo.description);
+    upsertMeta('property', 'og:url', canonicalUrl);
+
+    let canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (!canonical) {
+      canonical = document.createElement('link');
+      canonical.rel = 'canonical';
+      document.head.appendChild(canonical);
+    }
+    canonical.href = canonicalUrl;
+  }, [currentUser, isNotFound, legalPage, safeActiveTab]);
 
   const updateSettings = useCallback((next: AppSettings) => {
     setSettings(next);
@@ -245,47 +465,66 @@ export function App({ initialUser }: AppProps = {}) {
   const handleSignOut = () => {
     clearSessionUser();
     setCurrentUser(null);
-    setActiveTab('scanner');
+    setMobileMenuOpen(false);
+    navigateTo('scanner');
   };
 
   return (
     <div className="app-shell">
       <header className="topbar">
         <div className="topbar-inner">
-          <div className="brand">
-            <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="brand-logo" />
-            <div>
+          <a
+            href={getTabHref('scanner')}
+            className="brand brand-link"
+            aria-label={`${siteInfo.brandName} homepage`}
+            onClick={(e) => {
+              e.preventDefault();
+              navigateTo('scanner');
+            }}
+          >
+            <img
+              src={`${import.meta.env.BASE_URL}favicon.svg`}
+              alt=""
+              width={34}
+              height={34}
+              className="brand-logo"
+            />
+            <div className="min-w-0">
               <h1 className="brand-title">{strings.appName}</h1>
               <p className="brand-sub">{strings.appTagline}</p>
             </div>
-          </div>
+          </a>
 
           {currentUser ? (
             <nav className="desktop-nav" aria-label="Primary navigation">
               {visibleNavItems.map((item) => {
                 const Icon = item.icon;
+                const isActive = !isNotFound && safeActiveTab === item.id;
                 return (
-                  <button
+                  <a
                     key={item.id}
-                    type="button"
-                    aria-current={safeActiveTab === item.id ? 'page' : undefined}
-                    className={safeActiveTab === item.id ? 'nav-btn active' : 'nav-btn'}
-                    onClick={() => setActiveTab(item.id)}
+                    href={getTabHref(item.id)}
+                    aria-current={isActive ? 'page' : undefined}
+                    className={isActive ? 'nav-btn active' : 'nav-btn'}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigateTo(item.id);
+                    }}
                   >
                     <Icon size={16} aria-hidden="true" />
                     <span>{item.label}</span>
-                  </button>
+                  </a>
                 );
               })}
             </nav>
           ) : null}
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             {currentUser && lowStockCount > 0 ? (
               <button
                 type="button"
                 className="badge badge-error cursor-pointer"
-                onClick={() => setActiveTab('inventory')}
+                onClick={() => navigateTo('inventory')}
                 title="Items low on stock"
               >
                 <AlertTriangle size={12} className="mr-1" aria-hidden="true" />
@@ -331,13 +570,84 @@ export function App({ initialUser }: AppProps = {}) {
             >
               {settings.theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
             </button>
+
+            {currentUser ? (
+              <button
+                type="button"
+                className="icon-btn mobile-menu-toggle"
+                aria-expanded={mobileMenuOpen}
+                aria-controls="mobile-nav-drawer"
+                aria-label="Toggle navigation menu"
+                onClick={() => setMobileMenuOpen((open) => !open)}
+              >
+                {mobileMenuOpen ? <X size={18} aria-hidden="true" /> : <Menu size={18} aria-hidden="true" />}
+              </button>
+            ) : null}
           </div>
         </div>
+
+        {currentUser ? (
+          <nav
+            id="mobile-nav-drawer"
+            aria-label="Mobile menu navigation"
+            aria-hidden={!mobileMenuOpen}
+            className={mobileMenuOpen ? 'mobile-drawer mobile-drawer-open' : 'mobile-drawer'}
+          >
+            <div className="mobile-drawer-inner">
+              {visibleNavItems.map((item) => {
+                const Icon = item.icon;
+                const isActive = !isNotFound && safeActiveTab === item.id;
+                return (
+                  <a
+                    key={item.id}
+                    href={getTabHref(item.id)}
+                    tabIndex={mobileMenuOpen ? undefined : -1}
+                    aria-current={isActive ? 'page' : undefined}
+                    className={isActive ? 'mobile-drawer-link active' : 'mobile-drawer-link'}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigateTo(item.id);
+                    }}
+                  >
+                    <Icon size={17} aria-hidden="true" />
+                    <span>{item.label}</span>
+                  </a>
+                );
+              })}
+            </div>
+          </nav>
+        ) : null}
       </header>
 
       <main className="main-content">
-        {!currentUser ? (
+        {legalPage === 'download' ? (
+          <DownloadAppView
+            onBackHome={() => navigateTo('scanner')}
+            homeHref={getTabHref('scanner')}
+            canInstallPwa={Boolean(installEvent)}
+            onInstallPwa={() => void handleInstallPwa()}
+          />
+        ) : legalPage === 'privacy' ? (
+          <PrivacyPolicyView
+            onBackHome={() => navigateTo('scanner')}
+            homeHref={getTabHref('scanner')}
+          />
+        ) : legalPage === 'terms' ? (
+          <TermsView
+            onBackHome={() => navigateTo('scanner')}
+            homeHref={getTabHref('scanner')}
+          />
+        ) : !currentUser ? (
           <AuthGate onAuthenticated={(user) => setCurrentUser(user)} />
+        ) : isNotFound ? (
+          <NotFoundView
+            navItems={visibleNavItems.map((item) => ({
+              id: item.id,
+              label: item.label,
+              href: getTabHref(item.id),
+            }))}
+            onNavigate={navigateTo}
+          />
         ) : (
           <>
             {safeActiveTab === 'scanner' ? (
@@ -382,7 +692,7 @@ export function App({ initialUser }: AppProps = {}) {
             ) : null}
 
             {safeActiveTab === 'reports' && currentUser.role === 'admin' ? (
-              <ReportsView onOpenLowStock={() => setActiveTab('inventory')} />
+              <ReportsView onOpenLowStock={() => navigateTo('inventory')} />
             ) : null}
 
             {safeActiveTab === 'generator' ? (
@@ -437,7 +747,7 @@ export function App({ initialUser }: AppProps = {}) {
                 onImportHistory={handleImportHistory}
                 onRegenerate={(item) => {
                   setRegenerateSeed({ ...item });
-                  setActiveTab('generator');
+                  navigateTo('generator');
                 }}
               />
             ) : null}
@@ -457,25 +767,77 @@ export function App({ initialUser }: AppProps = {}) {
         )}
       </main>
 
-      {currentUser ? (
-        <nav className="mobile-nav" aria-label="Mobile navigation">
-          {visibleNavItems.map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                aria-current={safeActiveTab === item.id ? 'page' : undefined}
-                className={safeActiveTab === item.id ? 'mobile-nav-btn active' : 'mobile-nav-btn'}
-                onClick={() => setActiveTab(item.id)}
+      <footer className="site-footer">
+        <div className="footer-inner">
+          <div className="space-y-1">
+            <p className="font-semibold text-sm">{siteInfo.brandName}</p>
+            <p className="muted-text text-xs">{siteInfo.tagline}</p>
+            <div className="flex flex-wrap items-center gap-4 pt-1">
+              <a href={siteInfo.supportPhoneHref} className="footer-link">
+                <Phone size={13} aria-hidden="true" />
+                <span>{siteInfo.supportPhoneDisplay}</span>
+              </a>
+              <a href={`mailto:${siteInfo.supportEmail}`} className="footer-link">
+                <Mail size={13} aria-hidden="true" />
+                <span>{siteInfo.supportEmail}</span>
+              </a>
+            </div>
+          </div>
+
+          <nav className="footer-links" aria-label="Footer navigation">
+            {currentUser
+              ? visibleNavItems.map((item) => (
+                  <a
+                    key={item.id}
+                    href={getTabHref(item.id)}
+                    className="footer-link"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigateTo(item.id);
+                    }}
+                  >
+                    {item.label}
+                  </a>
+                ))
+              : null}
+            {!Capacitor.isNativePlatform() ? (
+              <a
+                href={getPublicHref('download')}
+                className="footer-link"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigatePublic('download');
+                }}
               >
-                <Icon size={18} aria-hidden="true" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
-      ) : null}
+                Download App
+              </a>
+            ) : null}
+            <a
+              href={getPublicHref('privacy')}
+              className="footer-link"
+              onClick={(e) => {
+                e.preventDefault();
+                navigatePublic('privacy');
+              }}
+            >
+              Privacy Policy
+            </a>
+            <a
+              href={getPublicHref('terms')}
+              className="footer-link"
+              onClick={(e) => {
+                e.preventDefault();
+                navigatePublic('terms');
+              }}
+            >
+              Terms &amp; Conditions
+            </a>
+          </nav>
+        </div>
+        <div className="footer-bottom">
+          &copy; {new Date().getFullYear()} {siteInfo.brandName}. All rights reserved.
+        </div>
+      </footer>
     </div>
   );
 }

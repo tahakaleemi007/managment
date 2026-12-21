@@ -103,8 +103,10 @@ function renderIconPng(size, { maskable = false } = {}) {
 }
 
 mkdirSync('public', { recursive: true });
+writeFileSync('public/favicon-16x16.png', renderIconPng(16));
+writeFileSync('public/favicon-32x32.png', renderIconPng(32));
 writeFileSync('public/pwa-192x192.png', renderIconPng(192));
 writeFileSync('public/pwa-512x512.png', renderIconPng(512));
 writeFileSync('public/pwa-maskable-512x512.png', renderIconPng(512, { maskable: true }));
 writeFileSync('public/apple-touch-icon.png', renderIconPng(180));
-console.log('Generated PWA PNG icons in public/');
+console.log('Generated PWA and favicon PNG icons in public/');

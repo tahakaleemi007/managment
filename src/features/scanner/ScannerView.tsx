@@ -200,7 +200,7 @@ export function ScannerView({
       if (vibrationEnabled) triggerScanVibration(80);
 
       if (continuous && mode === 'create') {
-        showToast(`Saved "${saved.name}" — ready for next scan`);
+        showToast(`Saved "${saved.name}". Ready for next scan.`);
         activeScanIdRef.current = null;
         setFlow({ kind: 'idle' });
         void scannerRef.current?.startCamera();
@@ -248,7 +248,7 @@ export function ScannerView({
       }
     }
     await handleCopy(scan.rawText, 'share');
-    setStatusNotice('Web Share unavailable here — payload copied to clipboard.');
+    setStatusNotice('Web Share unavailable here: payload copied to clipboard.');
   };
 
   const handleSmartAction = (action: SmartAction) => {

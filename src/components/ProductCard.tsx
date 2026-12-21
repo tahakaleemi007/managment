@@ -49,6 +49,8 @@ export function ProductCard({
           <img
             src={product.image_url}
             alt={product.name}
+            width={56}
+            height={56}
             className="product-thumb"
             loading="lazy"
           />

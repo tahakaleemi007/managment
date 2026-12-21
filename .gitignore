@@ -7,3 +7,13 @@ dev-dist/
 coverage/
 *.log
 .DS_Store
+
+# Capacitor Android / iOS native build outputs
+android/.gradle/
+android/app/build/
+android/build/
+android/captures/
+android/local.properties
+android/**/*.iml
+*.jks
+*.keystore

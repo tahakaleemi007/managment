@@ -1,5 +1,6 @@
 import { KeyRound, Loader2, ShieldCheck, UserPlus } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
+import { navigateSpa } from '@/config/siteInfo';
 import {
   bootstrapShopAccount,
   listShopAccounts,
@@ -162,6 +163,32 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
             <UserPlus size={16} />
             <span>{submitting ? 'Creating Admin…' : 'Create Admin & Enter Shop'}</span>
           </button>
+
+          <p className="muted-text text-center text-xs">
+            By continuing, you agree to our{' '}
+            <a
+              href="/privacy"
+              className="underline"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateSpa('/privacy');
+              }}
+            >
+              Privacy Policy
+            </a>{' '}
+            and{' '}
+            <a
+              href="/terms"
+              className="underline"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateSpa('/terms');
+              }}
+            >
+              Terms &amp; Conditions
+            </a>
+            .
+          </p>
         </form>
       </div>
     );
@@ -228,6 +255,32 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
         <button type="submit" className="btn btn-primary touch-btn w-full" disabled={submitting}>
           <span>{submitting ? 'Signing in…' : 'Sign In'}</span>
         </button>
+
+        <p className="muted-text text-center text-xs">
+          Protected under our{' '}
+          <a
+            href="/privacy"
+            className="underline"
+            onClick={(e) => {
+              e.preventDefault();
+              navigateSpa('/privacy');
+            }}
+          >
+            Privacy Policy
+          </a>{' '}
+          and{' '}
+          <a
+            href="/terms"
+            className="underline"
+            onClick={(e) => {
+              e.preventDefault();
+              navigateSpa('/terms');
+            }}
+          >
+            Terms &amp; Conditions
+          </a>
+          .
+        </p>
       </form>
     </div>
   );

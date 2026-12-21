@@ -392,6 +392,54 @@ export async function importProductsBatch(
 
 const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_IMAGE_DIMENSION = 800;
+
+/**
+ * Resizes and converts raster product photos to compressed WebP when supported by the browser.
+ * Preserves GIFs and falls back cleanly to the original file in unsupported/headless environments.
+ */
+async function optimizeProductImage(
+  file: File,
+): Promise<{ payload: Blob; contentType: string; ext: string }> {
+  const originalExt = file.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
+  const fallback = { payload: file, contentType: file.type, ext: originalExt };
+  if (typeof document === 'undefined' || file.type === 'image/gif') {
+    return fallback;
+  }
+
+  let objectUrl = '';
+  try {
+    objectUrl = URL.createObjectURL(file);
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Image decode failed'));
+      el.src = objectUrl;
+    });
+
+    const scale = Math.min(1, MAX_IMAGE_DIMENSION / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+    const width = Math.max(1, Math.round((img.naturalWidth || MAX_IMAGE_DIMENSION) * scale));
+    const height = Math.max(1, Math.round((img.naturalHeight || MAX_IMAGE_DIMENSION) * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return fallback;
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const webpBlob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, 'image/webp', 0.84),
+    );
+    if (webpBlob && webpBlob.type === 'image/webp' && webpBlob.size > 0 && webpBlob.size <= file.size) {
+      return { payload: webpBlob, contentType: 'image/webp', ext: 'webp' };
+    }
+    return fallback;
+  } catch {
+    return fallback;
+  } finally {
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+  }
+}
 
 export async function uploadProductImage(file: File, barcode: string): Promise<string> {
   assertOnlineAndConfigured();
@@ -403,15 +451,15 @@ export async function uploadProductImage(file: File, barcode: string): Promise<s
     throw new Error('Product image must be 5 MB or smaller.');
   }
 
-  const ext = file.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
+  const optimized = await optimizeProductImage(file);
   const safeCode = sanitizeBarcode(barcode).replace(/[^a-zA-Z0-9_-]/g, '_') || 'item';
-  const filePath = `${safeCode}-${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${ext}`;
+  const filePath = `${safeCode}-${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${optimized.ext}`;
 
   try {
     const supabase = getSupabaseClient();
     const { error } = await supabase.storage
       .from('product-images')
-      .upload(filePath, file, { contentType: file.type, upsert: false });
+      .upload(filePath, optimized.payload, { contentType: optimized.contentType, upsert: false });
 
     if (error) {
       if (isNetworkFailure(error)) throw new OfflineDatabaseError();
