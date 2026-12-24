@@ -34,9 +34,9 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
       .then((list) => {
         if (!active) return;
         setAccounts(list);
-        const firstActive = list.find((u) => u.active);
-        if (firstActive) {
-          setLoginUsername(firstActive.username);
+        const firstActiveAdmin = list.find((u) => u.active && u.role === 'admin');
+        if (firstActiveAdmin) {
+          setLoginUsername(firstActiveAdmin.username);
         }
         setErrorMsg(null);
       })
@@ -80,6 +80,9 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
         username: loginUsername,
         passcode: loginPin,
       });
+      if (verified.role !== 'admin') {
+        throw new Error('Only Admin accounts can access the scanner and management site.');
+      }
       saveSessionUser(verified);
       onAuthenticated(verified);
     } catch (err) {
@@ -200,16 +203,16 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
         <div className="flex items-center gap-2">
           <KeyRound size={20} className="text-accent" />
           <div>
-            <h2 className="section-title">Shop Sign In</h2>
+            <h2 className="section-title">Admin Portal Sign In</h2>
             <p className="muted-text text-xs">
-              Select your profile and enter your PIN to continue.
+              Admin access only. Sign in with your store Admin PIN to use the scanner and management site.
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap gap-2">
           {accounts
-            .filter((a) => a.active)
+            .filter((a) => a.active && a.role === 'admin')
             .map((acc) => (
               <button
                 key={acc.id}

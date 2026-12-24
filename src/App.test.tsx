@@ -110,16 +110,13 @@ describe('Barcode Studio App', () => {
     );
   });
 
-  it('restricts Staff role from Reports, Settings, and Stock Adjustments', async () => {
+  it('blocks non-admin (Staff) access and shows the Admin-only sign-in gate', async () => {
     render(<App initialUser={STAFF_USER} />);
 
-    expect(screen.queryByRole('link', { name: /^Reports$/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /^Settings$/i })).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getAllByRole('link', { name: /Inventory/i })[0]!);
-    expect(await screen.findByRole('tab', { name: /Stock In/i })).toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: /Adjustments/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: /Stock-take/i })).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /Admin Portal Sign In/i })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Code Scanner/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Cashier \(staff\)/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Owner \(admin\)/i })).toBeInTheDocument();
   });
 
   it('renders custom 404, Download (/download), Privacy (/privacy), and Terms (/terms) pages', async () => {

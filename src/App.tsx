@@ -184,9 +184,10 @@ interface AppProps {
 }
 
 export function App({ initialUser }: AppProps = {}) {
-  const [currentUser, setCurrentUser] = useState<ShopUser | null>(() =>
-    initialUser !== undefined ? initialUser : loadSessionUser(),
-  );
+  const [currentUser, setCurrentUser] = useState<ShopUser | null>(() => {
+    const candidate = initialUser !== undefined ? initialUser : loadSessionUser();
+    return candidate?.role === 'admin' ? candidate : null;
+  });
   const initialRoute =
     typeof window !== 'undefined'
       ? parseRoute(window.location.pathname)

@@ -29,7 +29,7 @@ export function loadSessionUser(): ShopUser | null {
       typeof parsed.id === 'string' &&
       typeof parsed.username === 'string' &&
       typeof parsed.display_name === 'string' &&
-      (parsed.role === 'admin' || parsed.role === 'staff')
+      parsed.role === 'admin'
     ) {
       return {
         id: parsed.id,
@@ -39,6 +39,7 @@ export function loadSessionUser(): ShopUser | null {
         active: parsed.active ?? true,
       };
     }
+    clearSessionUser();
     return null;
   } catch {
     return null;
@@ -137,7 +138,10 @@ export async function verifyShopLogin(params: {
 
   const row = Array.isArray(data) ? data[0] : data;
   if (!row) {
-    throw new Error('Invalid username or PIN / passcode.');
+    throw new Error('Invalid Admin username or PIN / passcode.');
+  }
+  if (String(row.role) !== 'admin') {
+    throw new Error('Only Admin accounts can access the scanner and management site.');
   }
   return {
     id: String(row.id),
